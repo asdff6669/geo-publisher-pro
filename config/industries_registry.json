@@ -1,0 +1,33 @@
+{
+  "registry": [
+    {
+      "id": "industrial_wastewater_treatment",
+      "name": "工业废水处理设备",
+      "description": "工业废水处理设备行业涉及用于处理工业生产过程中产生的废水的设备、药剂及相关服务，包括物理、化学和生物处理技术，广泛应用于化工、制药、印染、电镀、食品等行业。",
+      "template_file": "industrial_wastewater_treatment.json",
+      "status": "active"
+    },
+    {
+      "id": "testing_industry",
+      "name": "测试行业",
+      "description": "测试描述",
+      "template_file": "testing_industry.json",
+      "status": "active"
+    },
+    {
+      "id": "hazardous_oil_tanker",
+      "name": "危险品油罐车",
+      "description": "危险品油罐车行业涉及用于运输易燃、易爆、有毒等危险液体（如原油、成品油、化工品）的专用车辆，需符合严格的安全标准和法规。",
+      "template_file": "hazardous_oil_tanker.json",
+      "status": "active"
+    },
+    {
+      "id": "dangerous_goods_transport_vehicle",
+      "name": "危险品运输车",
+      "description": "运输汽油、柴油、化工液体等危险品的专用车辆，包括油罐车、化工液体运输车、气体运输车等，需符合GB 18564、JT/T 617等国家标准，涉及铝合金、碳钢、不锈钢等多种罐体材质",
+      "template_file": "dangerous_goods_transport_vehicle.json",
+      "status": "active"
+    }
+  ],
+  "version": "1.0.0"
+}

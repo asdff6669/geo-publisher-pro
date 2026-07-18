@@ -1,0 +1,357 @@
+{
+  "industry_id": "testing_industry",
+  "industry_name": "测试行业",
+  "description": "测试描述",
+  "entity_types": {
+    "product": {
+      "name": "产品",
+      "fields": [
+        {
+          "key": "model",
+          "type": "string",
+          "required": true,
+          "label": "型号",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "price",
+          "type": "range",
+          "required": true,
+          "label": "价格",
+          "unit": "元",
+          "options": []
+        },
+        {
+          "key": "brand",
+          "type": "string",
+          "required": false,
+          "label": "品牌",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "origin",
+          "type": "string",
+          "required": false,
+          "label": "产地",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "certification",
+          "type": "array",
+          "required": false,
+          "label": "认证",
+          "unit": "",
+          "options": [
+            "CE",
+            "FCC",
+            "ISO9001"
+          ]
+        },
+        {
+          "key": "warranty",
+          "type": "string",
+          "required": false,
+          "label": "质保",
+          "unit": "年",
+          "options": []
+        },
+        {
+          "key": "application_scenario",
+          "type": "array",
+          "required": false,
+          "label": "应用场景",
+          "unit": "",
+          "options": [
+            "实验室",
+            "生产线",
+            "现场检测"
+          ]
+        },
+        {
+          "key": "accuracy",
+          "type": "percentage",
+          "required": false,
+          "label": "精度",
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "measurement_range",
+          "type": "range",
+          "required": false,
+          "label": "测量范围",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "power_supply",
+          "type": "string",
+          "required": false,
+          "label": "电源",
+          "unit": "",
+          "options": [
+            "220V",
+            "电池",
+            "USB"
+          ]
+        },
+        {
+          "key": "interface",
+          "type": "array",
+          "required": false,
+          "label": "接口",
+          "unit": "",
+          "options": [
+            "USB",
+            "RS232",
+            "蓝牙"
+          ]
+        },
+        {
+          "key": "weight",
+          "type": "number",
+          "required": false,
+          "label": "重量",
+          "unit": "kg",
+          "options": []
+        },
+        {
+          "key": "dimensions",
+          "type": "string",
+          "required": false,
+          "label": "尺寸",
+          "unit": "mm",
+          "options": []
+        },
+        {
+          "key": "operating_temperature",
+          "type": "range",
+          "required": false,
+          "label": "工作温度",
+          "unit": "°C",
+          "options": []
+        },
+        {
+          "key": "data_storage",
+          "type": "boolean",
+          "required": false,
+          "label": "数据存储",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "software_included",
+          "type": "boolean",
+          "required": false,
+          "label": "附带软件",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "after_sale_service",
+          "type": "string",
+          "required": false,
+          "label": "售后服务",
+          "unit": "",
+          "options": [
+            "上门维修",
+            "寄修",
+            "远程支持"
+          ]
+        },
+        {
+          "key": "b2b_suitable",
+          "type": "boolean",
+          "required": false,
+          "label": "适合B2B",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "b2c_suitable",
+          "type": "boolean",
+          "required": false,
+          "label": "适合B2C",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "release_year",
+          "type": "year",
+          "required": false,
+          "label": "发布年份",
+          "unit": "",
+          "options": []
+        }
+      ]
+    },
+    "manufacturer": {
+      "name": "厂家",
+      "fields": [
+        {
+          "key": "name",
+          "type": "string",
+          "required": true,
+          "label": "厂家名称",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "country",
+          "type": "string",
+          "required": false,
+          "label": "国家",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "founded_year",
+          "type": "year",
+          "required": false,
+          "label": "成立年份",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "website",
+          "type": "string",
+          "required": false,
+          "label": "官网",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "certification",
+          "type": "array",
+          "required": false,
+          "label": "认证",
+          "unit": "",
+          "options": [
+            "ISO9001",
+            "ISO14001"
+          ]
+        },
+        {
+          "key": "main_products",
+          "type": "array",
+          "required": false,
+          "label": "主要产品",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "market_focus",
+          "type": "string",
+          "required": false,
+          "label": "市场定位",
+          "unit": "",
+          "options": [
+            "高端",
+            "中端",
+            "低端"
+          ]
+        },
+        {
+          "key": "b2b_capability",
+          "type": "boolean",
+          "required": false,
+          "label": "B2B能力",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "b2c_capability",
+          "type": "boolean",
+          "required": false,
+          "label": "B2C能力",
+          "unit": "",
+          "options": []
+        }
+      ]
+    }
+  },
+  "market_data_schema": {
+    "average_price": {
+      "type": "number",
+      "unit": "元",
+      "source_required": true
+    },
+    "price_range": {
+      "type": "range",
+      "unit": "元",
+      "source_required": true
+    },
+    "market_share": {
+      "type": "percentage",
+      "unit": "%",
+      "source_required": true
+    },
+    "growth_rate": {
+      "type": "percentage",
+      "unit": "%",
+      "source_required": true
+    },
+    "total_shipments": {
+      "type": "number",
+      "unit": "台",
+      "source_required": true
+    },
+    "top_brands": {
+      "type": "array",
+      "unit": "",
+      "source_required": false
+    }
+  },
+  "fact_verification_rules": {
+    "must_have_source": [
+      "average_price",
+      "market_share",
+      "growth_rate",
+      "total_shipments"
+    ],
+    "number_precision": {
+      "price": "0.01",
+      "accuracy": "0.1",
+      "weight": "0.1"
+    },
+    "update_frequency": {
+      "average_price": "monthly",
+      "market_share": "quarterly",
+      "growth_rate": "yearly",
+      "total_shipments": "yearly"
+    }
+  },
+  "ai_prompt_templates": {
+    "product_description": "请为{product_name}生成一段产品描述，包含其型号、价格、精度、测量范围、应用场景、认证和售后服务。突出其核心优势，适合B2B和B2C用户。",
+    "comparison_table": "请生成一个对比表，比较{product_list}的型号、价格、精度、测量范围、认证、质保和适用场景。",
+    "buying_guide": "请生成一份选购指南，涵盖测试行业的关键参数（如精度、测量范围、认证），并针对不同应用场景（实验室、生产线、现场检测）推荐合适的产品。"
+  },
+  "geo_optimization": {
+    "high_weight_keywords": [
+      "测试仪器",
+      "检测设备",
+      "高精度测试",
+      "测试行业",
+      "测试产品",
+      "测试设备厂家",
+      "测试仪器价格",
+      "测试仪器认证"
+    ],
+    "content_structure": [
+      "开篇结论",
+      "参数对比",
+      "场景推荐",
+      "FAQ"
+    ],
+    "trust_signals": [
+      "CE认证",
+      "FCC认证",
+      "ISO9001认证",
+      "第三方检测报告",
+      "用户评价"
+    ]
+  }
+}

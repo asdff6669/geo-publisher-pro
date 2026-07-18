@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEO收录监测</title>
+    <link rel="stylesheet" href="/static/css/monitor.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="monitor-layout">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>GEO Publisher</h2>
+                <span class="badge">收录监测</span>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="/" class="nav-item">
+                    <span class="nav-icon">📝</span>
+                    <span class="nav-text">内容管理</span>
+                </a>
+                <a href="/monitor/page" class="nav-item active">
+                    <span class="nav-icon">🔍</span>
+                    <span class="nav-text">收录监测</span>
+                </a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <header class="page-header">
+                <h1>AI收录监测仪表盘</h1>
+                <div class="header-actions">
+                    <button onclick="showCreateTaskModal()" class="btn btn-primary">+ 新建监测任务</button>
+                    <button onclick="refreshDashboard()" class="btn btn-secondary">刷新数据</button>
+                </div>
+            </header>
+
+            <!-- 指标卡片 -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon">📊</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="today-mentions">0</div>
+                        <div class="stat-label">今日收录总量</div>
+                    </div>
+                    <div class="stat-change" id="mentions-change"></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🔑</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="found-keywords">0</div>
+                        <div class="stat-label">覆盖搜索词</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🤖</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="platforms-active">0</div>
+                        <div class="stat-label">监测平台数</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📈</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="total-keywords">0</div>
+                        <div class="stat-label">累计搜索词</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 平台分布 + 告警 -->
+            <div class="row">
+                <div class="card col-8">
+                    <h3 class="card-title">AI平台收录分布</h3>
+                    <div class="platform-list" id="platform-distribution"></div>
+                </div>
+                <div class="card col-4">
+                    <h3 class="card-title">告警 <span class="alert-badge" id="alert-count">0</span></h3>
+                    <div class="alert-list" id="alert-list">
+                        <div class="empty-state">暂无告警</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 趋势图 -->
+            <div class="card">
+                <h3 class="card-title">收录趋势（近30天）</h3>
+                <div class="chart-container">
+                    <canvas id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 监测任务 -->
+            <div class="card">
+                <h3 class="card-title">监测任务</h3>
+                <div class="task-list" id="task-list">
+                    <div class="empty-state">暂无监测任务，点击右上角创建</div>
+                </div>
+            </div>
+
+            <!-- 关键词收录详情 -->
+            <div class="card">
+                <h3 class="card-title">关键词收录详情</h3>
+                <div class="table-wrapper">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>关键词</th>
+                                <th>品牌</th>
+                                <th>平台</th>
+                                <th>收录状态</th>
+                                <th>引用质量</th>
+                                <th>排名</th>
+                                <th>引用片段</th>
+                                <th>检测时间</th>
+                            </tr>
+                        </thead>
+                        <tbody id="results-table">
+                            <tr><td colspan="8" class="empty-state">暂无数据</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- 创建任务弹窗 -->
+    <div class="modal-overlay" id="create-task-modal" style="display:none">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>新建监测任务</h3>
+                <button onclick="closeCreateTaskModal()" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>任务名称</label>
+                    <input type="text" id="task-name" placeholder="例：油罐车品牌监测">
+                </div>
+                <div class="form-group">
+                    <label>行业ID（可选）</label>
+                    <input type="text" id="task-industry" placeholder="留空则不关联行业">
+                </div>
+                <div class="form-group">
+                    <label>关键词（每行一个）</label>
+                    <textarea id="task-keywords" rows="4" placeholder="油罐车选购&#10;危险品运输车&#10;槽罐车厂家"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>品牌名（每行一个）</label>
+                    <textarea id="task-brands" rows="3" placeholder="同威&#10;湖北随州同威"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>监测平台</label>
+                    <div class="checkbox-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" value="deepseek" checked> DeepSeek (API)
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" value="doubao" checked> 豆包 (Playwright)
+                        </label>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>监测频率</label>
+                    <select id="task-frequency">
+                        <option value="daily">每天</option>
+                        <option value="hourly">每小时</option>
+                        <option value="weekly">每周</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button onclick="closeCreateTaskModal()" class="btn btn-secondary">取消</button>
+                <button onclick="createTask()" class="btn btn-primary">创建</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 运行结果弹窗 -->
+    <div class="modal-overlay" id="run-result-modal" style="display:none">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>监测执行结果</h3>
+                <button onclick="document.getElementById('run-result-modal').style.display='none'" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body" id="run-result-body"></div>
+            <div class="modal-footer">
+                <button onclick="document.getElementById('run-result-modal').style.display='none'" class="btn btn-secondary">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/monitor.js"></script>
+</body>
+</html>

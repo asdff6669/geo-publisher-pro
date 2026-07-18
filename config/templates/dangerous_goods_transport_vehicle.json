@@ -1,0 +1,406 @@
+{
+  "industry_id": "dangerous_goods_transport_vehicle",
+  "industry_name": "危险品运输车",
+  "description": "运输汽油、柴油、化工液体等危险品的专用车辆，包括油罐车、化工液体运输车、气体运输车等，需符合GB 18564、JT/T 617等国家标准，涉及铝合金、碳钢、不锈钢等多种罐体材质",
+  "entity_types": {
+    "product": {
+      "name": "产品",
+      "fields": [
+        {
+          "key": "model_name",
+          "type": "string",
+          "required": true,
+          "label": "产品型号",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "chassis_brand",
+          "type": "string",
+          "required": true,
+          "label": "底盘品牌",
+          "unit": "",
+          "options": [
+            "东风",
+            "解放",
+            "重汽",
+            "陕汽",
+            "福田"
+          ]
+        },
+        {
+          "key": "tank_volume",
+          "type": "range",
+          "required": true,
+          "label": "罐体容积",
+          "unit": "m³",
+          "options": []
+        },
+        {
+          "key": "tank_material",
+          "type": "string",
+          "required": true,
+          "label": "罐体材质",
+          "unit": "",
+          "options": [
+            "铝合金",
+            "碳钢",
+            "不锈钢"
+          ]
+        },
+        {
+          "key": "max_load",
+          "type": "number",
+          "required": true,
+          "label": "最大载重",
+          "unit": "吨",
+          "options": []
+        },
+        {
+          "key": "engine_power",
+          "type": "number",
+          "required": true,
+          "label": "发动机功率",
+          "unit": "马力",
+          "options": []
+        },
+        {
+          "key": "emission_standard",
+          "type": "string",
+          "required": true,
+          "label": "排放标准",
+          "unit": "",
+          "options": [
+            "国五",
+            "国六",
+            "欧五",
+            "欧六"
+          ]
+        },
+        {
+          "key": "price",
+          "type": "range",
+          "required": true,
+          "label": "价格",
+          "unit": "万元",
+          "options": []
+        },
+        {
+          "key": "production_place",
+          "type": "string",
+          "required": true,
+          "label": "产地",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "certifications",
+          "type": "array",
+          "required": true,
+          "label": "认证",
+          "unit": "",
+          "options": [
+            "GB 18564",
+            "JT/T 617",
+            "CCC",
+            "ISO 9001"
+          ]
+        },
+        {
+          "key": "after_sale_service",
+          "type": "string",
+          "required": false,
+          "label": "售后服务",
+          "unit": "",
+          "options": [
+            "全国联保",
+            "上门维修",
+            "三包服务"
+          ]
+        },
+        {
+          "key": "application_scenario",
+          "type": "array",
+          "required": true,
+          "label": "应用场景",
+          "unit": "",
+          "options": [
+            "汽油运输",
+            "柴油运输",
+            "化工液体运输",
+            "气体运输"
+          ]
+        },
+        {
+          "key": "axle_config",
+          "type": "string",
+          "required": false,
+          "label": "轴数配置",
+          "unit": "",
+          "options": [
+            "2轴",
+            "3轴",
+            "4轴"
+          ]
+        },
+        {
+          "key": "tire_spec",
+          "type": "string",
+          "required": false,
+          "label": "轮胎规格",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "tank_thickness",
+          "type": "number",
+          "required": false,
+          "label": "罐体壁厚",
+          "unit": "mm",
+          "options": []
+        },
+        {
+          "key": "safety_devices",
+          "type": "array",
+          "required": false,
+          "label": "安全装置",
+          "unit": "",
+          "options": [
+            "防爆阀",
+            "紧急切断阀",
+            "静电接地",
+            "灭火器"
+          ]
+        },
+        {
+          "key": "warranty_years",
+          "type": "number",
+          "required": false,
+          "label": "保修年限",
+          "unit": "年",
+          "options": []
+        },
+        {
+          "key": "production_year",
+          "type": "year",
+          "required": true,
+          "label": "生产年份",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "fuel_type",
+          "type": "string",
+          "required": false,
+          "label": "燃料类型",
+          "unit": "",
+          "options": [
+            "柴油",
+            "天然气",
+            "电动"
+          ]
+        },
+        {
+          "key": "drive_type",
+          "type": "string",
+          "required": false,
+          "label": "驱动形式",
+          "unit": "",
+          "options": [
+            "4x2",
+            "6x4",
+            "8x4"
+          ]
+        }
+      ]
+    },
+    "manufacturer": {
+      "name": "厂家",
+      "fields": [
+        {
+          "key": "company_name",
+          "type": "string",
+          "required": true,
+          "label": "公司名称",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "brand",
+          "type": "string",
+          "required": true,
+          "label": "品牌",
+          "unit": "",
+          "options": [
+            "东风",
+            "解放",
+            "重汽",
+            "陕汽",
+            "福田"
+          ]
+        },
+        {
+          "key": "headquarters",
+          "type": "string",
+          "required": true,
+          "label": "总部所在地",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "founded_year",
+          "type": "year",
+          "required": false,
+          "label": "成立年份",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "production_capacity",
+          "type": "number",
+          "required": false,
+          "label": "年产能",
+          "unit": "辆",
+          "options": []
+        },
+        {
+          "key": "certifications",
+          "type": "array",
+          "required": true,
+          "label": "资质认证",
+          "unit": "",
+          "options": [
+            "CCC",
+            "ISO 9001",
+            "GB 18564",
+            "JT/T 617"
+          ]
+        },
+        {
+          "key": "main_products",
+          "type": "array",
+          "required": true,
+          "label": "主营产品",
+          "unit": "",
+          "options": [
+            "油罐车",
+            "化工液体运输车",
+            "气体运输车"
+          ]
+        },
+        {
+          "key": "after_sale_network",
+          "type": "string",
+          "required": false,
+          "label": "售后网络",
+          "unit": "",
+          "options": [
+            "全国",
+            "区域"
+          ]
+        },
+        {
+          "key": "website",
+          "type": "string",
+          "required": false,
+          "label": "官网",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "contact_phone",
+          "type": "string",
+          "required": false,
+          "label": "联系电话",
+          "unit": "",
+          "options": []
+        }
+      ]
+    }
+  },
+  "market_data_schema": {
+    "average_price": {
+      "type": "range",
+      "unit": "万元",
+      "source_required": true
+    },
+    "sales_volume": {
+      "type": "number",
+      "unit": "辆",
+      "source_required": true
+    },
+    "market_share": {
+      "type": "percentage",
+      "unit": "%",
+      "source_required": true
+    },
+    "price_trend": {
+      "type": "string",
+      "unit": "",
+      "source_required": true
+    },
+    "popular_brands": {
+      "type": "array",
+      "unit": "",
+      "source_required": false
+    }
+  },
+  "fact_verification_rules": {
+    "must_have_source": [
+      "price",
+      "certifications",
+      "production_place",
+      "sales_volume",
+      "market_share"
+    ],
+    "number_precision": {
+      "tank_volume": "0.1",
+      "max_load": "0.1",
+      "price": "0.01",
+      "tank_thickness": "0.1"
+    },
+    "update_frequency": {
+      "price": "weekly",
+      "certifications": "yearly",
+      "market_data": "monthly"
+    }
+  },
+  "ai_prompt_templates": {
+    "product_description": "请为{product_name}生成一段产品描述，包括底盘品牌、罐体材质、容积、载重、发动机功率、排放标准、安全配置、适用场景、价格区间及售后服务。要求突出符合GB 18564和JT/T 617标准，并包含产地信息。",
+    "comparison_table": "请生成一个对比表，比较{product_list}的以下参数：型号、底盘品牌、罐体容积、罐体材质、最大载重、发动机功率、排放标准、价格、认证、应用场景。",
+    "buying_guide": "请撰写一份危险品运输车选购指南，涵盖以下要点：1. 根据运输介质选择罐体材质（铝合金、碳钢、不锈钢）；2. 根据运输距离和路况选择底盘和轴数；3. 关注安全配置（防爆阀、紧急切断阀等）；4. 确认认证合规（GB 18564、JT/T 617）；5. 考虑售后服务和配件供应；6. 预算与性价比分析。"
+  },
+  "geo_optimization": {
+    "high_weight_keywords": [
+      "危险品运输车",
+      "油罐车",
+      "化工液体运输车",
+      "铝合金运油车",
+      "碳钢运油车",
+      "不锈钢运输车",
+      "GB 18564",
+      "JT/T 617",
+      "东风天龙KL",
+      "解放J6P",
+      "重汽豪沃T7H",
+      "30m³运油车",
+      "40m³运油车",
+      "25m³化工液体运输车"
+    ],
+    "content_structure": [
+      "开篇结论",
+      "参数对比",
+      "场景推荐",
+      "FAQ"
+    ],
+    "trust_signals": [
+      "GB 18564认证",
+      "JT/T 617认证",
+      "CCC认证",
+      "ISO 9001认证",
+      "厂家资质",
+      "用户评价",
+      "销量数据"
+    ]
+  }
+}

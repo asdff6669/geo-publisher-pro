@@ -1,0 +1,349 @@
+﻿from playwright.sync_api import sync_playwright
+import json
+import time
+import re
+import io
+import os
+import requests as http_requests
+from pathlib import Path
+from typing import Dict, List, Optional
+from config.settings import COOKIES_DIR, DATA_DIR
+
+UPLOADS_DIR = DATA_DIR / "uploads"
+
+
+def parse_markdown_images(content: str) -> List[Dict]:
+    pattern = r'!\[([^\]]*)\]\(([^)]+)\)'
+    matches = re.findall(pattern, content)
+    result = []
+    for i, (alt, url) in enumerate(matches):
+        result.append({"index": i, "alt": alt, "url": url, "placeholder": url})
+    return result
+
+
+def resolve_image_path(image_url: str) -> Optional[str]:
+    if image_url.startswith("/uploads/"):
+        rel = image_url[len("/uploads/"):]
+        local = UPLOADS_DIR / rel
+        if local.exists():
+            return str(local)
+    if image_url.startswith(("http://", "https://")):
+        return image_url
+    p = Path(image_url)
+    if p.exists():
+        return str(p)
+    return None
+
+
+def download_and_compress_image(source: str, max_size_mb: float = 2.0) -> Optional[str]:
+    from PIL import Image
+    tmp_dir = DATA_DIR / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = str(int(time.time() * 1000))
+    local_path = None
+
+    if source.startswith(("http://", "https://")):
+        try:
+            resp = http_requests.get(source, timeout=30, stream=True)
+            if resp.status_code != 200:
+                return None
+            ext = source.rsplit('.', 1)[-1][:4] if '.' in source.split('/')[-1] else 'jpg'
+            tmp_file = tmp_dir / f"download_{timestamp}.{ext}"
+            with open(str(tmp_file), 'wb') as f:
+                for chunk in resp.iter_content(8192):
+                    f.write(chunk)
+            local_path = str(tmp_file)
+        except Exception as e:
+            print(f"Download failed: {source} -> {e}")
+            return None
+    else:
+        local_path = source
+
+    if not local_path or not Path(local_path).exists():
+        return None
+
+    file_size = Path(local_path).stat().st_size
+    if file_size <= max_size_mb * 1024 * 1024:
+        return local_path
+
+    try:
+        img = Image.open(local_path)
+        if img.width > 1280 or img.height > 720:
+            img.thumbnail((1280, 720), Image.LANCZOS)
+        compressed_path = str(tmp_dir / f"compressed_{timestamp}.jpg")
+        img = img.convert("RGB")
+        img.save(compressed_path, format="JPEG", quality=85)
+        return compressed_path
+    except Exception as e:
+        print(f"Compress failed: {local_path} -> {e}")
+        return local_path
+
+
+class BaijiahaoPublisher:
+    def __init__(self, headless: bool = True):
+        self.cookies_file = COOKIES_DIR / "baijiahao.json"
+        self.publish_url = "https://baijiahao.baidu.com/builder/article/edit"
+        self.login_url = "https://baijiahao.baidu.com/"
+        self.headless = headless
+
+    def publish(self, title: str, content: str, tags: List[str], images: List[str] = None, auto_publish: bool = False) -> Dict:
+        image_map = self._build_image_map(content)
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=self.headless)
+            context = browser.new_context(viewport={'width': 1920, 'height': 1080})
+
+            if self.cookies_file.exists():
+                with open(self.cookies_file, 'r', encoding='utf-8') as f:
+                    cookies = json.load(f)
+                    context.add_cookies(cookies)
+
+            page = context.new_page()
+            page.goto(self.publish_url)
+            page.wait_for_load_state('networkidle')
+
+            if "login" in page.url or page.locator('input[placeholder*="手机"]').count() > 0:
+                if self.headless and not auto_publish:
+                    browser.close()
+                    return {'status': 'login_required', 'message': 'Cookies expired, manual login needed. Run with headless=False first.'}
+                print("需要登录百家号")
+                self._manual_login(page, context)
+
+            print("填写标题...")
+            title_input = page.locator('input[placeholder*="标题"]').first
+            title_input.fill(title[:30])
+            time.sleep(0.5)
+
+            print("填写正文（含图片上传）...")
+            self._fill_content_with_images(page, content, image_map)
+
+            print("添加标签...")
+            self._add_tags(page, tags[:5])
+
+            if image_map:
+                first_img = list(image_map.values())[0]
+                if first_img:
+                    print("设置封面图...")
+                    self._upload_cover_image(page, first_img)
+
+            if auto_publish:
+                print("自动发布中...")
+                publish_btn = page.locator('text=发布').first
+                if publish_btn.count() > 0:
+                    publish_btn.click()
+                    time.sleep(3)
+                result = {
+                    'platform': 'baijiahao',
+                    'title': title,
+                    'status': 'published',
+                    'url': page.url,
+                    'time': time.strftime('%Y-%m-%d %H:%M:%S')
+                }
+            else:
+                print("预览中...")
+                preview_btn = page.locator('text=预览').first
+                if preview_btn.count() > 0:
+                    preview_btn.click()
+                    time.sleep(2)
+
+                confirm = input("确认发布？(y/n/save): ")
+                if confirm.lower() == 'y':
+                    publish_btn = page.locator('text=发布').first
+                    publish_btn.click()
+                    time.sleep(3)
+                    result = {
+                        'platform': 'baijiahao',
+                        'title': title,
+                        'status': 'published',
+                        'url': page.url,
+                        'time': time.strftime('%Y-%m-%d %H:%M:%S')
+                    }
+                elif confirm.lower() == 'save':
+                    draft_btn = page.locator('text=保存草稿').first
+                    draft_btn.click()
+                    time.sleep(2)
+                    result = {'status': 'draft', 'title': title}
+                else:
+                    result = {'status': 'cancelled'}
+
+            cookies = context.cookies()
+            self.cookies_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.cookies_file, 'w', encoding='utf-8') as f:
+                json.dump(cookies, f)
+
+            browser.close()
+            return result
+
+    def _build_image_map(self, content: str) -> Dict[str, str]:
+        parsed = parse_markdown_images(content)
+        image_map = {}
+        for img in parsed:
+            placeholder = img['placeholder']
+            local = resolve_image_path(placeholder)
+            if local:
+                compressed = download_and_compress_image(local)
+                if compressed:
+                    image_map[placeholder] = compressed
+                else:
+                    image_map[placeholder] = local
+        return image_map
+
+    def _fill_content_with_images(self, page, content: str, image_map: Dict[str, str]):
+        editor = page.locator('.editor-content, [contenteditable="true"]').first
+        editor.click()
+
+        parts = re.split(r'(!\[[^\]]*\]\([^)]+\))', content)
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+            img_match = re.match(r'!\[([^\]]*)\]\(([^)]+)\)', part)
+            if img_match:
+                alt_text = img_match.group(1)
+                url = img_match.group(2)
+                if url in image_map:
+                    self._insert_image_inline(page, image_map[url], alt_text)
+                else:
+                    editor.type(alt_text)
+                time.sleep(0.5)
+            else:
+                paragraphs = part.split('\n\n')
+                for para in paragraphs:
+                    para = para.strip()
+                    if not para:
+                        continue
+                    if para.startswith('# '):
+                        page.keyboard.press('Control+Alt+1')
+                        editor.type(para[2:])
+                    elif para.startswith('## '):
+                        page.keyboard.press('Control+Alt+2')
+                        editor.type(para[3:])
+                    elif para.startswith('### '):
+                        page.keyboard.press('Control+Alt+3')
+                        editor.type(para[4:])
+                    elif '|' in para:
+                        self._insert_table(page, para)
+                    elif para.startswith('- ') or para.startswith('* '):
+                        page.keyboard.press('Control+Shift+8')
+                        editor.type(para[2:])
+                    elif re.match(r'^\d+\. ', para):
+                        page.keyboard.press('Control+Shift+7')
+                        editor.type(re.sub(r'^\d+\. ', '', para))
+                    else:
+                        editor.type(para)
+                    page.keyboard.press('Enter')
+                    time.sleep(0.3)
+
+    def _insert_image_inline(self, page, image_path: str, alt_text: str = ""):
+        try:
+            img_btn = page.locator('.editor-toolbar button[title*="图片"], .editor-toolbar button[title*="image"]').first
+            if img_btn.count() == 0:
+                img_btn = page.locator('button:has-text("图片")').first
+            if img_btn.count() == 0:
+                print("未找到图片按钮，尝试直接上传")
+                self._direct_file_upload(page, image_path)
+                return
+
+            img_btn.click()
+            time.sleep(1)
+
+            local_tab = page.locator('text=本地上传, tab:has-text("本地")').first
+            if local_tab.count() > 0:
+                local_tab.click()
+                time.sleep(0.5)
+
+            file_input = page.locator('input[type="file"]').first
+            if file_input.count() > 0:
+                file_input.set_input_files(image_path)
+                time.sleep(3)
+
+                page.wait_for_load_state('networkidle', timeout=15000)
+            else:
+                self._direct_file_upload(page, image_path)
+
+            caption_input = page.locator('.img-caption input, input[placeholder*="图片说明"], input[placeholder*="说明"]').first
+            if caption_input.count() > 0 and alt_text:
+                caption_input.fill(alt_text[:50])
+                time.sleep(0.3)
+
+            confirm_btn = page.locator('button:has-text("确认"), button:has-text("确定"), button:has-text("插入")').first
+            if confirm_btn.count() > 0:
+                confirm_btn.click()
+                time.sleep(1)
+
+            print(f"图片上传成功: {alt_text[:30] if alt_text else image_path}")
+        except Exception as e:
+            print(f"图片上传失败: {e}, 尝试备用方式")
+            try:
+                self._direct_file_upload(page, image_path)
+            except Exception as e2:
+                print(f"备用上传也失败: {e2}")
+
+    def _direct_file_upload(self, page, image_path: str):
+        file_inputs = page.locator('input[type="file"]')
+        for i in range(file_inputs.count()):
+            fi = file_inputs.nth(i)
+            try:
+                fi.set_input_files(image_path)
+                time.sleep(3)
+                return
+            except Exception:
+                continue
+        print("所有文件输入框均不可用")
+
+    def _upload_cover_image(self, page, image_path: str):
+        try:
+            cover_btn = page.locator('text=设置封面, text=添加封面, .cover-setting, [class*="cover"]').first
+            if cover_btn.count() > 0:
+                cover_btn.click()
+                time.sleep(1)
+
+            upload_btn = page.locator('text=上传封面, text=本地上传').first
+            if upload_btn.count() > 0:
+                upload_btn.click()
+                time.sleep(0.5)
+
+            file_input = page.locator('input[type="file"]').first
+            file_input.set_input_files(image_path)
+            time.sleep(3)
+            page.wait_for_load_state('networkidle', timeout=15000)
+
+            confirm_btn = page.locator('button:has-text("确认"), button:has-text("确定")').first
+            if confirm_btn.count() > 0:
+                confirm_btn.click()
+                time.sleep(1)
+
+            print("封面图设置成功")
+        except Exception as e:
+            print(f"封面图设置失败: {e}")
+
+    def _manual_login(self, page, context):
+        print("请在浏览器中完成登录...")
+        print("登录后按回车继续...")
+        input()
+        cookies = context.cookies()
+        self.cookies_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.cookies_file, 'w', encoding='utf-8') as f:
+            json.dump(cookies, f)
+        print("Cookies已保存")
+
+    def _add_tags(self, page, tags: List[str]):
+        tag_input = page.locator('input[placeholder*="标签"]').first
+        for tag in tags:
+            tag_input.fill(tag)
+            page.keyboard.press('Enter')
+            time.sleep(0.5)
+
+    def _set_cover(self, page, image_path: str):
+        self._upload_cover_image(page, image_path)
+
+    def _insert_table(self, page, markdown_table: str):
+        rows = markdown_table.strip().split('\n')
+        rows = [r for r in rows if not re.match(r'^[\s|:-]+$', r)]
+        if len(rows) < 2:
+            return
+        for row in rows:
+            cells = [c.strip() for c in row.split('|') if c.strip()]
+            page.keyboard.type(' | '.join(cells))
+            page.keyboard.press('Enter')
+            time.sleep(0.2)

@@ -1,0 +1,47 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>GEO Publisher Pro</title>
+  <link rel="stylesheet" href="/static/css/style.css?v3">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo">GEO <span>Publisher</span></div>
+      <nav>
+        <a href="#dashboard" class="nav-item active" data-page="dashboard">📊 控制面板</a>
+        <a href="#industries" class="nav-item" data-page="industries">🏭 行业管理</a>
+        <a href="#knowledge" class="nav-item" data-page="knowledge">📚 知识库</a>
+        <a href="#content" class="nav-item" data-page="content">✍️ 内容生成</a>
+        <a href="#publish" class="nav-item" data-page="publish">🚀 发布管理</a>
+        <a href="/monitor/page" class="nav-item">📈 AI收录监测</a>
+        <a href="#settings" class="nav-item" data-page="settings">⚙️ 系统设置</a>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="version">v2.0.0</span>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <h1 class="page-title">控制面板</h1>
+        <div class="topbar-right">
+          <span class="api-status" id="apiStatus">● API 未配置</span>
+          <span id="userInfo" style="margin-left:12px;font-size:13px"></span>
+          <button onclick="doLogout()" style="margin-left:12px;padding:4px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:4px;color:var(--text-secondary);font-size:12px;cursor:pointer">退出</button>
+        </div>
+      </header>
+      <div class="content" id="contentArea">
+        <!-- Pages loaded dynamically -->
+      </div>
+    </main>
+  </div>
+  <script src="/static/js/app.js?v8"></script>
+</body>
+</html>
+
+
+
