@@ -214,6 +214,15 @@ class ContentGenerate(BaseModel):
 class PublishExecute(BaseModel):
     content_id: str
     platforms: List[str] = ["baijiahao"]
+    client_id: str = None
+
+
+class ClientUpsert(BaseModel):
+    id: str
+    name: str
+    phone: str = ""
+    note: str = ""
+    industry_ids: list = []
 
 
 class ApiKeySet(BaseModel):
@@ -484,35 +493,35 @@ async def execute_publish(req: PublishExecute):
             if platform == "baijiahao":
                 from publishers.baijiahao import BaijiahaoPublisher
                 resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
-                publisher = BaijiahaoPublisher()
+                publisher = BaijiahaoPublisher(client_id=req.client_id)
                 pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
                 status = pub_result.get("status", "failed")
-                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "client_id": req.client_id, "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
             elif platform == "sohu":
                 from publishers.sohu import SohuPublisher
                 resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
-                publisher = SohuPublisher(headless=True)
+                publisher = SohuPublisher(headless=True, client_id=req.client_id)
                 pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
                 status = pub_result.get("status", "failed")
-                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "client_id": req.client_id, "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
             elif platform == "cnblogs":
                 from publishers.cnblogs import CnblogsPublisher
                 resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
-                publisher = CnblogsPublisher()
+                publisher = CnblogsPublisher(client_id=req.client_id)
                 pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
                 status = pub_result.get("status", "failed")
-                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "client_id": req.client_id, "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
             elif platform == "csdn":
                 from publishers.csdn import CsdnPublisher
                 resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
-                publisher = CsdnPublisher()
+                publisher = CsdnPublisher(client_id=req.client_id)
                 pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
                 status = pub_result.get("status", "failed")
-                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "client_id": req.client_id, "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
             else:
-                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": "pending", "message": f"{platform} publisher not implemented yet", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "client_id": req.client_id, "status": "pending", "message": f"{platform} publisher not implemented yet", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
         except Exception as e:
-            record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": "failed", "error": str(e), "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "client_id": req.client_id, "status": "failed", "error": str(e), "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
         results.append(record)
     rf = RECORDS_DIR / "publish_records.json"
     existing = []
@@ -562,6 +571,94 @@ async def clear_failed_publish_records():
     with open(rf, "w", encoding="utf-8") as f:
         json.dump(kept, f, ensure_ascii=False, indent=2)
     return {"success": True, "removed": removed, "remaining": len(kept)}
+
+
+# ==================== 多账号矩阵：账号管理 API ====================
+
+def get_account_manager():
+    """延迟导入 AccountManager（由 core/account_manager.py 提供）。"""
+    from core.account_manager import AccountManager
+    return AccountManager()
+
+
+@app.get("/accounts/matrix")
+async def get_accounts_matrix():
+    """账号矩阵：客户 × 平台的账号状态总览。"""
+    try:
+        am = get_account_manager()
+        matrix = await asyncio.to_thread(am.matrix)
+        return {"success": True, "matrix": matrix, "platforms_order": list(PLATFORMS.keys())}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取账号矩阵失败: {str(e)}")
+
+
+@app.post("/accounts/clients")
+async def upsert_client(req: ClientUpsert):
+    """创建或更新客户（upsert）。"""
+    try:
+        am = get_account_manager()
+        result = am.upsert_client(req.dict())
+        if isinstance(result, dict):
+            return {"success": True, **result}
+        return {"success": True, "client": result}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"保存客户失败: {str(e)}")
+
+
+@app.delete("/accounts/clients/{client_id}")
+async def delete_client(client_id: str):
+    """删除客户及其名下账号配置。"""
+    try:
+        am = get_account_manager()
+        result = am.delete_client(client_id)
+        if result is False:
+            raise HTTPException(status_code=404, detail="Client not found")
+        return {"success": True, "client_id": client_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"删除客户失败: {str(e)}")
+
+
+@app.put("/accounts/clients/{client_id}/accounts/{platform}")
+async def set_client_account(client_id: str, platform: str, account: dict):
+    """设置客户在某平台的账号信息（username/phone/token/blogname/note 等）。"""
+    try:
+        am = get_account_manager()
+        result = am.set_account(client_id, platform, account)
+        if isinstance(result, dict):
+            return {"success": True, **result}
+        return {"success": True, "client_id": client_id, "platform": platform}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"保存账号失败: {str(e)}")
+
+
+@app.delete("/accounts/clients/{client_id}/accounts/{platform}")
+async def remove_client_account(client_id: str, platform: str):
+    """移除客户在某平台的账号。"""
+    try:
+        am = get_account_manager()
+        result = am.remove_account(client_id, platform)
+        if result is False:
+            raise HTTPException(status_code=404, detail="Account not found")
+        return {"success": True, "client_id": client_id, "platform": platform}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"移除账号失败: {str(e)}")
+
+
+@app.get("/accounts/check/{client_id}/{platform}")
+async def check_account_status(client_id: str, platform: str):
+    """实时检测客户在某平台的 cookies/登录状态。"""
+    try:
+        am = get_account_manager()
+        status = await asyncio.to_thread(am.check_status, client_id, platform)
+        if isinstance(status, dict):
+            return {"success": True, "client_id": client_id, "platform": platform, **status}
+        return {"success": True, "client_id": client_id, "platform": platform, "status": status}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"状态检测失败: {str(e)}")
 
 
 @app.get("/knowledge/{industry_id}/products")

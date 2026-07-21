@@ -6,6 +6,11 @@ from pathlib import Path
 from typing import Dict, List, Optional
 from config.settings import COOKIES_DIR, DATA_DIR, RECORDS_DIR
 
+try:
+    from core.account_manager import AccountManager
+except ImportError:  # account_manager 由并行工程师实现，未就绪时回退旧默认路径
+    AccountManager = None
+
 UPLOADS_DIR = DATA_DIR / "uploads"
 
 # ===== 搜狐号页面选择器（搜狐号改版时集中在此维护）=====
@@ -62,8 +67,13 @@ class SohuPublisher:
     ⚠️ 当前为骨架实现：编辑器选择器未经实测，首次拿到登录态后需校准文件顶部 SEL_* 常量。
     """
 
-    def __init__(self, headless: bool = True):
-        self.cookies_file = COOKIES_DIR / "sohu.json"
+    def __init__(self, headless: bool = True, client_id=None):
+        # client_id 为 None 时 AccountManager 自动回退旧格式 data/cookies/sohu.json
+        if AccountManager is not None:
+            self.cookies_file = AccountManager().get_cookies_path(client_id, 'sohu')
+        else:
+            self.cookies_file = COOKIES_DIR / "sohu.json"
+        self.client_id = client_id
         # 搜狐号图文发布页；若打不开会退回首页找发布入口
         self.publish_url = "https://mp.sohu.com/mpfe/v4/main/news/article"
         self.home_url = "https://mp.sohu.com/"

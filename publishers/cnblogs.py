@@ -19,6 +19,11 @@ import socket
 import xmlrpc.client
 from typing import Dict, List, Optional
 
+try:
+    from core.account_manager import AccountManager
+except ImportError:  # account_manager 由并行工程师实现，未就绪时回退环境变量
+    AccountManager = None
+
 TIMEOUT_SECONDS = 30
 
 
@@ -124,9 +129,22 @@ def md_to_html(content: str) -> str:
 class CnblogsPublisher:
     """博客园发布器，走 MetaWeblog XML-RPC（无需浏览器/登录态截图）。"""
 
-    def __init__(self):
-        self.blogname = os.getenv('CNBLOGS_BLOGNAME', '').strip()
-        self.token = os.getenv('CNBLOGS_TOKEN', '').strip()
+    def __init__(self, client_id=None):
+        self.client_id = client_id
+        # 凭据优先级：账号矩阵（AccountManager） > 环境变量默认值（.env）
+        # client_id 为 None 时 AccountManager 回退 default，行为与旧环境变量逻辑一致
+        blogname, token = '', ''
+        if AccountManager is not None:
+            creds = AccountManager().get_api_credentials(client_id, 'cnblogs')
+            if creds:
+                blogname = str(creds.get('blogname') or '').strip()
+                token = str(creds.get('token') or '').strip()
+        if not blogname or not token:
+            # 环境变量回退（保持旧行为）
+            blogname = blogname or os.getenv('CNBLOGS_BLOGNAME', '').strip()
+            token = token or os.getenv('CNBLOGS_TOKEN', '').strip()
+        self.blogname = blogname
+        self.token = token
 
     def _base_result(self, title: str, status: str = 'failed') -> Dict:
         return {
@@ -144,11 +162,7 @@ class CnblogsPublisher:
         # 1. 凭据检查
         if not self.blogname or not self.token:
             result['status'] = 'not_configured'
-            result['message'] = (
-                '博客园凭据未配置。请在项目根目录 .env 中配置：'
-                'CNBLOGS_BLOGNAME=你的博客名（如 www.cnblogs.com/xxx/ 中的 xxx）、'
-                'CNBLOGS_TOKEN=MetaWeblog访问令牌（博客园 个人设置 -> 其他设置 页面获取）。'
-            )
+            result['message'] = '请在账号矩阵页为该类目配置博客园凭据，或在 .env 配置默认值'
             return result
 
         # 2. 图片占位符处理（第一版不发图，API 传图走 metaWeblog.newMediaObject 较复杂）

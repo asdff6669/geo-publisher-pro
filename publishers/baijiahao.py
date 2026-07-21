@@ -9,6 +9,11 @@ from pathlib import Path
 from typing import Dict, List, Optional
 from config.settings import COOKIES_DIR, DATA_DIR, RECORDS_DIR
 
+try:
+    from core.account_manager import AccountManager
+except ImportError:  # account_manager 由并行工程师实现，未就绪时回退旧默认路径
+    AccountManager = None
+
 UPLOADS_DIR = DATA_DIR / "uploads"
 
 # ===== 百家号页面选择器（百家号改版时集中在此维护）=====
@@ -102,8 +107,13 @@ def download_and_compress_image(source: str, max_size_mb: float = 2.0) -> Option
 
 
 class BaijiahaoPublisher:
-    def __init__(self, headless: bool = True):
-        self.cookies_file = COOKIES_DIR / "baijiahao.json"
+    def __init__(self, headless: bool = True, client_id=None):
+        # client_id 为 None 时 AccountManager 自动回退旧格式 data/cookies/baijiahao.json
+        if AccountManager is not None:
+            self.cookies_file = AccountManager().get_cookies_path(client_id, 'baijiahao')
+        else:
+            self.cookies_file = COOKIES_DIR / "baijiahao.json"
+        self.client_id = client_id
         self.publish_url = "https://baijiahao.baidu.com/builder/rc/edit?type=news"
         self.login_url = "https://baijiahao.baidu.com/"
         self.headless = headless

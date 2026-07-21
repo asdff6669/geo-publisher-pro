@@ -57,7 +57,7 @@ function bindNav() {
 
 function loadPage(page) {
   var titleMap = {
-    dashboard: '控制面板', industries: '行业管理', knowledge: '知识库',
+    dashboard: '控制面板', industries: '行业管理', accounts: '账号矩阵', knowledge: '知识库',
     content: '内容生成', publish: '发布管理', monitor: 'AI收录监测', settings: '系统设置'
   };
   document.querySelector('.page-title').textContent = titleMap[page] || page;
@@ -67,6 +67,7 @@ function loadPage(page) {
     switch (page) {
       case 'dashboard': renderDashboard(area); break;
       case 'industries': renderIndustries(area); break;
+      case 'accounts': renderAccounts(area); break;
       case 'knowledge': renderKnowledge(area); break;
       case 'content': renderContent(area); break;
       case 'publish': renderPublish(area); break;
@@ -212,6 +213,164 @@ function selectIndustry(industryId) {
   if (card) card.classList.add('selected');
   currentIndustry = industryId;
   toast('已选择行业: ' + industryId, 'info');
+}
+
+// ===== 账号矩阵（多账号管理） =====
+var PLATFORM_NAMES = { baijiahao: '百家号', sohu: '搜狐号', cnblogs: '博客园', csdn: 'CSDN', zhihu: '知乎', toutiao: '头条号' };
+var PLATFORMS_DEFAULT_ORDER = ['baijiahao', 'sohu', 'cnblogs', 'csdn', 'zhihu', 'toutiao'];
+// 浏览器（cookie）类平台：凭据通过登录脚本获取，此处只维护账号备注信息
+var BROWSER_PLATFORMS = ['baijiahao', 'sohu', 'csdn', 'zhihu', 'toutiao'];
+var _accountClientsCache = {};   // client_id -> 客户名称（发布记录「类目」列用）
+var _accountsMatrixCache = null; // 最近一次矩阵数据（账号弹窗读取详情用）
+
+function _accountStatusBadge(status) {
+  if (status === 'active') return '<span class="tag tag-green">🟢 正常</span>';
+  if (status === 'expiring') return '<span class="tag tag-yellow">🟡 快过期</span>';
+  if (status === 'expired' || status === 'login_required') return '<span class="tag tag-red">🔴 失效/需登录</span>';
+  return '<span class="tag" style="background:rgba(107,114,128,0.12);color:#6b7280">⚪ 未配置</span>';
+}
+
+function renderAccounts(area) {
+  apiCall('/accounts/matrix').then(function(res) {
+    if (!res || !res.success) {
+      area.innerHTML = '<div class="card"><div class="card-title">账号矩阵</div>' +
+        '<p style="color:var(--danger)">加载失败: ' + escapeHtml((res && res.detail) || '未知错误') + '</p></div>';
+      return;
+    }
+    var matrix = res.matrix || [];
+    var platforms = res.platforms_order || PLATFORMS_DEFAULT_ORDER;
+    _accountsMatrixCache = { matrix: matrix, platforms: platforms };
+    _accountClientsCache = {};
+    var i, j;
+    for (i = 0; i < matrix.length; i++) { _accountClientsCache[matrix[i].id] = matrix[i].name || matrix[i].id; }
+
+    var headHtml = '<tr><th style="min-width:160px">客户 / 类目</th>';
+    for (i = 0; i < platforms.length; i++) { headHtml += '<th>' + escapeHtml(PLATFORM_NAMES[platforms[i]] || platforms[i]) + '</th>'; }
+    headHtml += '<th>操作</th></tr>';
+
+    var rowsHtml = '';
+    for (i = 0; i < matrix.length; i++) {
+      var c = matrix[i];
+      var subLine = c.id + (c.phone ? ' · ' + c.phone : '');
+      rowsHtml += '<tr><td><div style="font-weight:500">' + escapeHtml(c.name || c.id) + '</div>' +
+        '<div style="font-size:12px;color:var(--text-secondary)">' + escapeHtml(subLine) + '</div>' +
+        (c.note ? '<div style="font-size:12px;color:var(--text-secondary)">' + escapeHtml(c.note) + '</div>' : '') + '</td>';
+      var accounts = c.accounts || {};
+      for (j = 0; j < platforms.length; j++) {
+        var p = platforms[j];
+        var acc = accounts[p] || { status: 'not_configured' };
+        rowsHtml += '<td style="cursor:pointer" title="点击管理该账号" onclick="openAccountModal(\'' + escapeAttr(c.id) + '\',\'' + escapeAttr(p) + '\')">' +
+          _accountStatusBadge(acc.status) +
+          (acc.username ? '<div style="font-size:12px;color:var(--text-secondary);margin-top:2px">' + escapeHtml(acc.username) + '</div>' : '') + '</td>';
+      }
+      rowsHtml += '<td><button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteAccountClient(\'' + escapeAttr(c.id) + '\',\'' + escapeAttr(c.name || c.id) + '\')">删除</button></td></tr>';
+    }
+
+    area.innerHTML = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">' +
+      '<div class="card-title" style="margin:0">账号矩阵（客户/类目 × 平台）</div>' +
+      '<button class="btn btn-primary" id="addClientBtn">+ 添加客户/类目</button></div>' +
+      (matrix.length === 0
+        ? '<p style="color:var(--text-secondary)">暂无客户/类目，点击右上角「+ 添加客户/类目」创建第一个。</p>'
+        : '<div style="overflow-x:auto"><table class="table"><thead>' + headHtml + '</thead><tbody>' + rowsHtml + '</tbody></table></div>') +
+      '</div>';
+    document.getElementById('addClientBtn').addEventListener('click', showAddClientModal);
+  });
+}
+
+function showAddClientModal() {
+  var body = '<div class="form-group"><label class="form-label">客户 ID（英文/拼音，创建后不可改）</label><input class="form-input" id="newClientId" placeholder="例如: youguanche"></div>' +
+    '<div class="form-group"><label class="form-label">名称</label><input class="form-input" id="newClientName" placeholder="例如: 油罐车"></div>' +
+    '<div class="form-group"><label class="form-label">手机号</label><input class="form-input" id="newClientPhone" placeholder="选填"></div>' +
+    '<div class="form-group"><label class="form-label">备注</label><textarea class="form-input" id="newClientNote" rows="2" placeholder="选填"></textarea></div>';
+  showModal('添加客户/类目', body, function() {
+    var id = document.getElementById('newClientId').value.trim();
+    var name = document.getElementById('newClientName').value.trim();
+    if (!id) { toast('请输入客户 ID', 'error'); return; }
+    if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(id)) { toast('ID 需为英文/拼音（字母开头，可含数字、-、_）', 'error'); return; }
+    if (!name) { toast('请输入名称', 'error'); return; }
+    apiCall('/accounts/clients', { method: 'POST', body: JSON.stringify({
+      id: id, name: name,
+      phone: document.getElementById('newClientPhone').value.trim(),
+      note: document.getElementById('newClientNote').value.trim()
+    }) }).then(function(res) {
+      if (res && res.success) { toast('客户已添加', 'success'); closeModal(); renderAccounts(document.getElementById('contentArea')); }
+      else { toast('添加失败: ' + ((res && res.detail) || '未知错误'), 'error'); }
+    });
+  });
+}
+
+function deleteAccountClient(cid, name) {
+  if (!confirm('确认删除客户「' + name + '」？该客户下所有平台账号配置将一并删除。')) return;
+  apiCall('/accounts/clients/' + encodeURIComponent(cid), { method: 'DELETE' }).then(function(res) {
+    if (res && res.success) { toast('客户已删除', 'success'); renderAccounts(document.getElementById('contentArea')); }
+    else { toast('删除失败: ' + ((res && res.detail) || '未知错误'), 'error'); }
+  });
+}
+
+function openAccountModal(cid, platform) {
+  var cache = _accountsMatrixCache || { matrix: [], platforms: PLATFORMS_DEFAULT_ORDER };
+  var client = null;
+  for (var i = 0; i < cache.matrix.length; i++) { if (cache.matrix[i].id === cid) { client = cache.matrix[i]; break; } }
+  var acc = (client && client.accounts && client.accounts[platform]) || { status: 'not_configured' };
+  var pName = PLATFORM_NAMES[platform] || platform;
+  var isBrowser = BROWSER_PLATFORMS.indexOf(platform) >= 0;
+
+  var body = '<div style="margin-bottom:12px">' + _accountStatusBadge(acc.status) +
+    '<div style="font-size:13px;color:var(--text-secondary);margin-top:8px;line-height:1.8">' +
+    '到期时间: ' + escapeHtml(acc.expires_at || '未知') + '<br>' +
+    '状态详情: ' + escapeHtml(acc.detail || '无') + '</div>' +
+    '<button class="btn btn-secondary" id="accCheckBtn" style="margin-top:8px;font-size:13px">🔄 重新检测状态</button></div>' +
+    '<div style="border-top:1px solid var(--border);padding-top:12px">' +
+    '<div class="form-group"><label class="form-label">账号用户名</label><input class="form-input" id="accUsername" value="' + escapeAttr(acc.username || '') + '" placeholder="平台登录用户名"></div>' +
+    '<div class="form-group"><label class="form-label">手机号</label><input class="form-input" id="accPhone" value="' + escapeAttr(acc.phone || '') + '" placeholder="选填"></div>';
+  if (platform === 'cnblogs') {
+    body += '<div class="form-group"><label class="form-label">博客名 (blogname)</label><input class="form-input" id="accBlogname" value="' + escapeAttr(acc.blogname || '') + '" placeholder="MetaWeblog 博客名"></div>' +
+      '<div class="form-group"><label class="form-label">访问令牌 (token)</label><input class="form-input" id="accToken" type="password" value="' + escapeAttr(acc.token || '') + '" placeholder="MetaWeblog 访问令牌"></div>';
+  }
+  if (isBrowser) {
+    body += '<p style="font-size:12px;color:var(--warning);margin:4px 0">💡 凭据通过登录脚本获取，此处仅维护账号备注信息。</p>';
+  }
+  body += '</div>' +
+    '<div style="margin-top:12px;text-align:left"><button class="btn btn-secondary" id="accDeleteBtn" style="font-size:13px;color:var(--danger)">删除该账号配置</button></div>';
+
+  showModal(escapeHtml(pName) + ' - ' + escapeHtml(client ? (client.name || cid) : cid), body, function() {
+    var payload = {
+      username: document.getElementById('accUsername').value.trim(),
+      phone: document.getElementById('accPhone').value.trim()
+    };
+    if (platform === 'cnblogs') {
+      payload.blogname = document.getElementById('accBlogname').value.trim();
+      payload.token = document.getElementById('accToken').value.trim();
+    }
+    apiCall('/accounts/clients/' + encodeURIComponent(cid) + '/accounts/' + encodeURIComponent(platform), { method: 'PUT', body: JSON.stringify(payload) }).then(function(res) {
+      if (res && res.success) { toast('账号信息已保存', 'success'); closeModal(); renderAccounts(document.getElementById('contentArea')); }
+      else { toast('保存失败: ' + ((res && res.detail) || '未知错误'), 'error'); }
+    });
+  });
+
+  document.getElementById('accCheckBtn').addEventListener('click', function() {
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = '检测中...';
+    apiCall('/accounts/check/' + encodeURIComponent(cid) + '/' + encodeURIComponent(platform)).then(function(res) {
+      btn.disabled = false;
+      btn.textContent = '🔄 重新检测状态';
+      if (res && res.success) {
+        toast('检测完成: ' + (res.status || '已刷新'), 'success');
+        closeModal();
+        renderAccounts(document.getElementById('contentArea'));
+      } else {
+        toast('检测失败: ' + ((res && res.detail) || '未知错误'), 'error');
+      }
+    });
+  });
+  document.getElementById('accDeleteBtn').addEventListener('click', function() {
+    if (!confirm('确认删除该平台账号配置？对应 cookies 文件将一并移除。')) return;
+    apiCall('/accounts/clients/' + encodeURIComponent(cid) + '/accounts/' + encodeURIComponent(platform), { method: 'DELETE' }).then(function(res) {
+      if (res && res.success) { toast('账号配置已删除', 'success'); closeModal(); renderAccounts(document.getElementById('contentArea')); }
+      else { toast('删除失败: ' + ((res && res.detail) || '未知错误'), 'error'); }
+    });
+  });
 }
 
 function renderKnowledge(area) {
@@ -831,6 +990,16 @@ function renderContent(area) {
 function renderPublish(area) {
   apiCall('/contents').then(function(contentsRes) {
     var contents = contentsRes.contents || [];
+    // 加载客户/类目矩阵用于「类目账号」下拉；接口未就绪时静默降级为默认账号（兼容旧行为）
+    apiCall('/accounts/matrix').then(function(matrixRes) {
+      var clients = (matrixRes && matrixRes.success && matrixRes.matrix) ? matrixRes.matrix : [];
+      _accountClientsCache = {};
+      var ci;
+      for (ci = 0; ci < clients.length; ci++) { _accountClientsCache[clients[ci].id] = clients[ci].name || clients[ci].id; }
+      var clientOpts = '<option value="">默认账号（旧行为）</option>';
+      for (ci = 0; ci < clients.length; ci++) {
+        clientOpts += '<option value="' + escapeAttr(clients[ci].id) + '">' + escapeHtml(clients[ci].name || clients[ci].id) + '</option>';
+      }
     var itemsHtml = '';
     for (var i = 0; i < contents.length; i++) {
       var c = contents[i];
@@ -844,6 +1013,7 @@ function renderPublish(area) {
         '<label><input type="checkbox" class="plat-check" value="csdn"> CSDN</label>' +
         '<label><input type="checkbox" class="plat-check" value="zhihu"> 知乎</label>' +
         '<label><input type="checkbox" class="plat-check" value="toutiao"> 头条</label>' +
+        '<label style="font-size:13px;color:var(--text-secondary)">类目账号 <select class="form-input client-select" style="padding:2px 6px;font-size:12px;width:auto">' + clientOpts + '</select></label>' +
         '<button class="btn btn-secondary" style="padding:2px 10px;font-size:12px;margin-left:auto;color:var(--danger)" onclick="deleteContent(\'' + escapeAttr(c.id) + '\')">删除</button></div></div>';
     }
     area.innerHTML = '<div class="card"><div class="card-title">选择要发布的内容</div>' +
@@ -865,7 +1035,9 @@ function renderPublish(area) {
             if (checkboxes.length === 0) return;
             var platforms = [];
             for (var j = 0; j < checkboxes.length; j++) { platforms.push(checkboxes[j].value); }
-            promises.push(apiCall('/publish/execute', { method: 'POST', body: JSON.stringify({ content_id: contentId, platforms: platforms }) }).then(function(res) {
+            var clientSel = item.querySelector('.client-select');
+            var clientId = clientSel && clientSel.value ? clientSel.value : null;
+            promises.push(apiCall('/publish/execute', { method: 'POST', body: JSON.stringify({ content_id: contentId, platforms: platforms, client_id: clientId }) }).then(function(res) {
               if (res.success) { successCount++; } else { failCount++; }
             }));
           })(items[i]);
@@ -894,6 +1066,7 @@ function renderPublish(area) {
       });
     }
     loadPublishRecords();
+    });
   });
 }
 
@@ -907,7 +1080,7 @@ function loadPublishRecords() {
     }
     var html = '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' +
       '<button class="btn btn-secondary" onclick="clearFailedRecords()" style="font-size:13px;padding:6px 12px">清空失败记录</button></div>' +
-      '<table class="table"><thead><tr><th>标题</th><th>平台</th><th>状态</th><th>时间</th><th>操作</th></tr></thead><tbody>';
+      '<table class="table"><thead><tr><th>标题</th><th>类目</th><th>平台</th><th>状态</th><th>时间</th><th>操作</th></tr></thead><tbody>';
     // 最新记录显示在最上面；idx 为原始数组下标（删除接口按原始下标定位）
     for (var i = res.records.length - 1; i >= 0; i--) {
       var r = res.records[i];
@@ -917,7 +1090,8 @@ function loadPublishRecords() {
                       r.status === 'login_required' ? '<span class="tag tag-red">需登录</span>' :
                       '<span class="tag tag-blue">处理中</span>';
       var errorMsg = (r.status === 'failed' || r.status === 'login_required') && (r.error || r.message) ? ' <small style="color:var(--text-secondary)">(' + escapeHtml(r.error || r.message) + ')</small>' : '';
-      html += '<tr><td>' + escapeHtml(r.title || '-') + '</td><td>' + escapeHtml(r.platform) + '</td><td>' + statusTag + errorMsg + '</td><td>' + escapeHtml(r.time) + '</td>' +
+      var clientName = r.client_id ? (_accountClientsCache[r.client_id] || r.client_id) : '默认';
+      html += '<tr><td>' + escapeHtml(r.title || '-') + '</td><td>' + escapeHtml(clientName) + '</td><td>' + escapeHtml(r.platform) + '</td><td>' + statusTag + errorMsg + '</td><td>' + escapeHtml(r.time) + '</td>' +
               '<td><button class="btn btn-secondary" onclick="deletePublishRecord(' + i + ')" style="font-size:12px;padding:4px 10px">删除</button></td></tr>';
     }
       html += '</tbody></table>';

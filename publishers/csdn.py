@@ -17,6 +17,11 @@ import httpx
 
 from config.settings import COOKIES_DIR
 
+try:
+    from core.account_manager import AccountManager
+except ImportError:  # account_manager 由并行工程师实现，未就绪时回退旧默认路径
+    AccountManager = None
+
 SAVE_ARTICLE_API = "https://blog-console-api.csdn.net/v1/mdeditor/saveArticle"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -35,8 +40,13 @@ class CsdnPublisher:
         time:     %Y-%m-%d %H:%M:%S
     """
 
-    def __init__(self, timeout: float = 30.0):
-        self.cookies_file = COOKIES_DIR / "csdn.json"
+    def __init__(self, timeout: float = 30.0, client_id=None):
+        # client_id 为 None 时 AccountManager 自动回退旧格式 data/cookies/csdn.json
+        if AccountManager is not None:
+            self.cookies_file = AccountManager().get_cookies_path(client_id, 'csdn')
+        else:
+            self.cookies_file = COOKIES_DIR / "csdn.json"
+        self.client_id = client_id
         self.timeout = timeout
 
     # ------------------------------------------------------------------ #
