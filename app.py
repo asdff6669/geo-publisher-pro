@@ -488,6 +488,27 @@ async def execute_publish(req: PublishExecute):
                 pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
                 status = pub_result.get("status", "failed")
                 record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            elif platform == "sohu":
+                from publishers.sohu import SohuPublisher
+                resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
+                publisher = SohuPublisher(headless=True)
+                pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
+                status = pub_result.get("status", "failed")
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            elif platform == "cnblogs":
+                from publishers.cnblogs import CnblogsPublisher
+                resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
+                publisher = CnblogsPublisher()
+                pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
+                status = pub_result.get("status", "failed")
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            elif platform == "csdn":
+                from publishers.csdn import CsdnPublisher
+                resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
+                publisher = CsdnPublisher()
+                pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
+                status = pub_result.get("status", "failed")
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
             else:
                 record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": "pending", "message": f"{platform} publisher not implemented yet", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
         except Exception as e:

@@ -839,6 +839,9 @@ function renderPublish(area) {
         '<span class="tag tag-green" style="margin-left:4px">' + escapeHtml(c.grade || 'N/A') + '</span></div>' +
         '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
         '<label><input type="checkbox" class="plat-check" value="baijiahao" checked> 百家号</label>' +
+        '<label><input type="checkbox" class="plat-check" value="sohu"> 搜狐</label>' +
+        '<label><input type="checkbox" class="plat-check" value="cnblogs"> 博客园</label>' +
+        '<label><input type="checkbox" class="plat-check" value="csdn"> CSDN</label>' +
         '<label><input type="checkbox" class="plat-check" value="zhihu"> 知乎</label>' +
         '<label><input type="checkbox" class="plat-check" value="toutiao"> 头条</label>' +
         '<button class="btn btn-secondary" style="padding:2px 10px;font-size:12px;margin-left:auto;color:var(--danger)" onclick="deleteContent(\'' + escapeAttr(c.id) + '\')">删除</button></div></div>';

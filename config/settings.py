@@ -30,6 +30,8 @@ PLATFORMS = {
     "baijiahao": {"name": "百家号", "weight": 1.0, "max_title": 30},
     "zhihu": {"name": "知乎", "weight": 0.9, "max_title": 50},
     "sohu": {"name": "搜狐", "weight": 0.8, "max_title": 40},
+    "cnblogs": {"name": "博客园", "weight": 0.7, "max_title": 100},
+    "csdn": {"name": "CSDN", "weight": 0.75, "max_title": 100},
     "toutiao": {"name": "头条号", "weight": 0.85, "max_title": 30},
     "weixin": {"name": "微信公众号", "weight": 0.9, "max_title": 64},
     "douyin": {"name": "抖音图文", "weight": 0.75, "max_title": 55},

@@ -159,6 +159,9 @@ class BaijiahaoPublisher:
                         print(f"警告: {expired_count} 条已过期的百家号 Cookie 已被剔除，登录态可能失效，建议重新登录。")
 
             page = context.new_page()
+            # 记录加载失败的资源请求（编辑器 SPA 慢渲染/卡死时便于定位是哪个 CDN 被拦）
+            failed_requests = []
+            page.on('requestfailed', lambda req: failed_requests.append(f"{req.url[:100]} ({req.failure})"))
             # 新版编辑器加载较慢：放宽 goto 超时、仅等 DOM 就绪，后续靠显式等待把关
             try:
                 page.goto(self.publish_url, timeout=60000, wait_until='domcontentloaded')
@@ -195,14 +198,14 @@ class BaijiahaoPublisher:
             title_input = page.locator(SEL_TITLE_INPUT).first
             # 注意：新版编辑器是重型 SPA，headless 下编辑区平均要 40 秒才真正渲染出尺寸；
             # DOM attached 时元素是 0x0，等 visible/attached 都会误判，必须轮询真实尺寸
-            if not self._wait_editor_ready(page, timeout=90):
-                print("编辑区首次渲染超时，刷新页面重试...")
+            if not self._wait_editor_ready(page, timeout=120):
+                print("编辑区首次渲染超时（120s），刷新页面重试...")
                 try:
                     page.reload(timeout=60000, wait_until='domcontentloaded')
                     page.wait_for_load_state('networkidle', timeout=30000)
                 except Exception:
                     pass
-                if not self._wait_editor_ready(page, timeout=90):
+                if not self._wait_editor_ready(page, timeout=120):
                     shot = self._save_debug_screenshot(page, title)
                     cur_url = page.url
                     pg_title = ''
@@ -210,6 +213,10 @@ class BaijiahaoPublisher:
                         pg_title = page.title()
                     except Exception:
                         pass
+                    if failed_requests:
+                        print(f"加载失败的资源请求（{len(failed_requests)} 条）:")
+                        for fr in failed_requests[:10]:
+                            print("  ", fr)
                     browser.close()
                     return {'status': 'failed', 'message': f'编辑页面加载失败，编辑区未渲染完成。当前页面: {pg_title} ({cur_url})', 'screenshot': shot or ''}
 
