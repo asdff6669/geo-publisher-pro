@@ -1,4 +1,4 @@
-﻿# GEO Publisher Pro Dependencies
+# GEO Publisher Pro Dependencies
 fastapi==0.109.0
 uvicorn==0.27.0
 pydantic==2.5.0
@@ -11,3 +11,5 @@ beautifulsoup4==4.12.0
 schedule==1.2.0
 pillow==10.2.0
 httpx==0.27.0
+passlib==1.7.4
+PyJWT==2.8.0

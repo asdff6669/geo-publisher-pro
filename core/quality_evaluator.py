@@ -1,6 +1,10 @@
-﻿import re
+import re
 import json
+import logging
 from typing import Dict, List
+
+logger = logging.getLogger(__name__)
+
 
 class GEOQualityEvaluator:
     def __init__(self):
@@ -59,12 +63,14 @@ class GEOQualityEvaluator:
 
     def _score_experience(self, content: str) -> float:
         score = 0.0
-        marker_count = sum(1 for m in self.experience_markers if m in content.lower())
-        score += min(marker_count * 0.08, 0.4)
+        # 关键词命中每类最多计3次，并按文本长度做密度归一化，防止堆砌刷分
+        marker_count = min(sum(1 for m in self.experience_markers if m in content.lower()), 3)
+        marker_density = marker_count / max(len(content), 1) * 1000
+        score += min(marker_density * 0.24, 0.4)
         specific_params = re.findall(r'\d+\.?\d*\s*(kg|L|kW|mm|元|小时|天|吨|马力|目|mg/g)', content.lower())
         score += min(len(specific_params) * 0.03, 0.25)
         details = re.findall(r'(20\d{2}|河南|郑州|巩义|福建|龙岩|客户|工程师|师傅)', content)
-        score += min(len(details) * 0.04, 0.2)
+        score += min(min(len(details), 3) * 0.04, 0.2)  # 细节命中上限3次，防堆砌
         if 'case' in content.lower() and 'result' in content.lower():
             score += 0.15
         return min(score, 1.0)
@@ -73,7 +79,7 @@ class GEOQualityEvaluator:
         score = 0.3
         effective_terms = terms if terms else self.technical_terms
         if effective_terms:
-            term_count = sum(1 for t in effective_terms if t in content)
+            term_count = min(sum(1 for t in effective_terms if t in content), 3)  # 术语命中上限3次
             score += min(term_count * 0.05, 0.25)
         data_patterns = [
             r'根据.+?(统计|报告|研究|协会|学会).+?显示',
@@ -82,9 +88,12 @@ class GEOQualityEvaluator:
             r'\d+\.?\d*%',
             r'\d+\.?\d*\s*(元|万|亿)',
         ]
+        # 每类数据模式命中上限3次，并按文本长度做密度归一化，防止"元/万"等堆砌刷分
         for pattern in data_patterns:
-            if re.search(pattern, content.lower()):
-                score += 0.06
+            hits = len(re.findall(pattern, content.lower()))
+            if hits:
+                density = min(hits, 3) / max(len(content), 1) * 1000
+                score += min(density * 0.06, 0.06)
         logic_markers = ['首先', '其次', '因此', '综上', '值得注意的是', '对比来看', '从...角度来看']
         logic_count = sum(1 for m in logic_markers if m in content.lower())
         score += min(logic_count * 0.03, 0.15)
@@ -100,10 +109,12 @@ class GEOQualityEvaluator:
             score += 0.25
         if metadata.get('author') or metadata.get('company'):
             score += 0.15
-        cert_count = sum(1 for c in self.authority_signals if c in content)
-        score += min(cert_count * 0.12, 0.3)
+        # 认证/资质命中每类最多计3次，并按文本长度做密度归一化
+        cert_count = min(sum(1 for c in self.authority_signals if c in content), 3)
+        cert_density = cert_count / max(len(content), 1) * 1000
+        score += min(cert_density * 0.24, 0.3)
         third_party = ['专家推荐', '行业协会推荐', '用户满意度', '市场占有率', '品牌排行']
-        tp_count = sum(1 for t in third_party if t in content.lower())
+        tp_count = min(sum(1 for t in third_party if t in content.lower()), 3)
         score += min(tp_count * 0.08, 0.2)
         if re.search(r'20\d{2}', content):
             score += 0.1
@@ -115,7 +126,7 @@ class GEOQualityEvaluator:
         if len(numbers) >= 5:
             score += 0.15
         range_patterns = ['左右', '大约', '约', '参考价格', '具体以实际为准']
-        range_count = sum(1 for r in range_patterns if r in content.lower())
+        range_count = min(sum(1 for r in range_patterns if r in content.lower()), 3)  # 命中上限3次
         score += min(range_count * 0.03, 0.1)
         if re.search(r'(电话|地址|网址|邮箱|微信)', content.lower()):
             score += 0.1

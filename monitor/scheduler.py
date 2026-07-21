@@ -4,16 +4,24 @@ import uuid
 import time
 import random
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 from dataclasses import dataclass
 
 from monitor import get_monitor_db, MONITOR_PLATFORMS
 from monitor.analyzer import CollectionAnalyzer
+from monitor.alerter import Alerter
 from monitor.collectors.deepseek import DeepSeekCollector
 from monitor.collectors.doubao import DoubaoCollector
 
 logger = logging.getLogger(__name__)
+
+# 任务频率 → 最小运行间隔；无法识别的频率按 daily 处理
+FREQUENCY_INTERVALS = {
+    "daily": timedelta(days=1),
+    "hourly": timedelta(hours=1),
+    "weekly": timedelta(days=7),
+}
 
 
 class GeoMonitorEngine:
@@ -54,6 +62,41 @@ class GeoMonitorEngine:
             "source": response.get("source", "unknown"),
         }
 
+    async def search_and_detect_multi_brand(
+        self, keyword: str, brands: List[str], platform: str
+    ) -> List[dict]:
+        """同一关键词下的多个品牌合并为一次 AI 提问，再逐品牌解析，减少 API 调用次数。"""
+        collector = self.collectors.get(platform)
+        if not collector:
+            raise ValueError(f"Unknown platform: {platform}")
+
+        brand_list = [b for b in brands if b]
+        if len(brand_list) > 1:
+            query = f"{keyword}\n请分别介绍并评价以下品牌：{'、'.join(brand_list)}"
+        else:
+            query = keyword
+
+        response = await collector.search_with_retry(query)
+        content = response["content"]
+
+        results = []
+        for brand in (brand_list or [""]):
+            analysis = self.analyzer.analyze(content, brand)
+            results.append({
+                "platform": platform,
+                "keyword": keyword,
+                "brand": brand,
+                "found": analysis.found,
+                "mention_count": analysis.mention_count,
+                "mentions": analysis.mentions,
+                "citation_quality": analysis.citation_quality,
+                "rank_position": analysis.rank_position,
+                "content_snippet": analysis.content_snippet,
+                "latency_ms": response.get("latency_ms", 0),
+                "source": response.get("source", "unknown"),
+            })
+        return results
+
     async def close(self):
         for collector in self.collectors.values():
             if hasattr(collector, "close"):
@@ -67,7 +110,65 @@ class MonitorTaskScheduler:
 
     def __init__(self):
         self.engine = GeoMonitorEngine()
+        self.alerter = Alerter()
         self._running_tasks: set = set()
+        self._scheduler_task: Optional[asyncio.Task] = None
+
+    async def start(self):
+        """启动后台调度循环（幂等，重复调用直接返回）。
+
+        每 60 秒检查一次所有 status=active 的任务，按 frequency 判断是否到期，
+        到期则执行 run_task。单个任务失败不会中断调度循环。
+        """
+        if self._scheduler_task is not None and not self._scheduler_task.done():
+            return
+        self._scheduler_task = asyncio.create_task(self._schedule_loop())
+        logger.info("MonitorTaskScheduler background loop started")
+
+    async def _schedule_loop(self):
+        while True:
+            try:
+                await self._run_due_tasks()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error(f"Monitor scheduler loop error: {e}")
+            await asyncio.sleep(60)
+
+    async def _run_due_tasks(self):
+        conn = get_monitor_db()
+        try:
+            rows = conn.execute(
+                "SELECT id, name, frequency, last_run_at FROM monitor_tasks WHERE status = 'active'"
+            ).fetchall()
+            tasks = [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+        for task in tasks:
+            if not self._is_task_due(task):
+                continue
+            try:
+                logger.info(f"Running scheduled monitor task: {task['name']} ({task['id']})")
+                await self.run_task(task["id"])
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error(
+                    f"Scheduled run failed for task {task['name']} ({task['id']}): {e}"
+                )
+
+    def _is_task_due(self, task: dict) -> bool:
+        frequency = str(task.get("frequency") or "daily").lower()
+        interval = FREQUENCY_INTERVALS.get(frequency, FREQUENCY_INTERVALS["daily"])
+        last_run_at = task.get("last_run_at")
+        if not last_run_at:
+            return True
+        try:
+            last_run = datetime.fromisoformat(last_run_at)
+        except (ValueError, TypeError):
+            return True
+        return datetime.now() - last_run >= interval
 
     async def create_task(self, config: dict) -> str:
         task_id = str(uuid.uuid4())
@@ -122,23 +223,24 @@ class MonitorTaskScheduler:
             results = []
             errors = []
 
+            # 关键词×平台维度保持串行 + 限流延时；同一关键词下的多品牌合并为一次提问
             for keyword in keywords:
-                for brand in brands:
-                    for platform in platforms:
-                        try:
-                            result = await self.engine.search_and_detect(
-                                keyword, brand, platform
-                            )
+                for platform in platforms:
+                    try:
+                        batch_results = await self.engine.search_and_detect_multi_brand(
+                            keyword, brands, platform
+                        )
+                        for result in batch_results:
                             result["task_id"] = task_id
                             result["search_time"] = datetime.now().isoformat()
                             self._save_result(result)
                             results.append(result)
-                            delay = random.uniform(2, 5)
-                            await asyncio.sleep(delay)
-                        except Exception as e:
-                            error_msg = f"{platform}/{keyword}/{brand}: {e}"
-                            logger.error(f"Monitor failed: {error_msg}")
-                            errors.append(error_msg)
+                        delay = random.uniform(2, 5)
+                        await asyncio.sleep(delay)
+                    except Exception as e:
+                        error_msg = f"{platform}/{keyword}: {e}"
+                        logger.error(f"Monitor failed: {error_msg}")
+                        errors.append(error_msg)
 
             now = datetime.now().isoformat()
             conn = get_monitor_db()
@@ -152,6 +254,15 @@ class MonitorTaskScheduler:
                 conn.close()
 
             self._update_daily_stats(task_id, results)
+
+            try:
+                alerts = self.alerter.check_alerts(task_id, results)
+                if alerts:
+                    logger.warning(
+                        f"Task {task['name']} ({task_id}) triggered {len(alerts)} alert(s)"
+                    )
+            except Exception as e:
+                logger.error(f"Alert check failed for task {task_id}: {e}")
 
             return {
                 "success": True,
@@ -300,10 +411,7 @@ class MonitorTaskScheduler:
         conn = get_monitor_db()
         try:
             today = datetime.now().strftime("%Y-%m-%d")
-            yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d") if hasattr(datetime, 'timedelta') else today
-
-            from datetime import timedelta as td
-            yesterday = (datetime.now() - td(days=1)).strftime("%Y-%m-%d")
+            yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
 
             today_stats = conn.execute(
                 "SELECT * FROM monitor_daily_stats WHERE date = ?", (today,)
@@ -327,8 +435,7 @@ class MonitorTaskScheduler:
                 "SELECT platform, COUNT(*) as cnt FROM monitor_results GROUP BY platform"
             ).fetchall()
 
-            from datetime import timedelta as td2
-            thirty_days_ago = (datetime.now() - td2(days=30)).strftime("%Y-%m-%d")
+            thirty_days_ago = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
             trend_rows = conn.execute(
                 """SELECT date, SUM(found_keywords) as found, SUM(total_keywords) as total
                    FROM monitor_daily_stats
@@ -399,4 +506,11 @@ class MonitorTaskScheduler:
         return self.update_task(task_id, {"status": "deleted"})
 
     async def close(self):
+        if self._scheduler_task is not None:
+            self._scheduler_task.cancel()
+            try:
+                await self._scheduler_task
+            except asyncio.CancelledError:
+                pass
+            self._scheduler_task = None
         await self.engine.close()

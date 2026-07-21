@@ -2,6 +2,19 @@ var API = '';
 var currentIndustry = null;
 var currentUser = null;
 
+// HTML 转义工具（参照 monitor.js 的 escapeHtml 做法），用于拼接服务端数据前统一转义
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  var div = document.createElement('div');
+  div.textContent = String(str);
+  return div.innerHTML;
+}
+
+// 属性/inline 事件上下文转义：先 escapeHtml，再对单双引号做实体处理
+function escapeAttr(str) {
+  return escapeHtml(str).replace(/'/g, '&#39;').replace(/"/g, '&quot;');
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   bindNav();
   loadPage('dashboard');
@@ -15,7 +28,7 @@ function loadUserInfo() {
       currentUser = res.user;
       var el = document.getElementById('userInfo');
       if (el) {
-        el.innerHTML = '<span style="color:var(--success)">' + (res.user.display_name || res.user.username) + '</span>';
+        el.innerHTML = '<span style="color:var(--success)">' + escapeHtml(res.user.display_name || res.user.username) + '</span>';
       }
     }
   });
@@ -45,7 +58,7 @@ function bindNav() {
 function loadPage(page) {
   var titleMap = {
     dashboard: '控制面板', industries: '行业管理', knowledge: '知识库',
-    content: '内容生成', publish: '发布管理', monitor: '效果监测', settings: '系统设置'
+    content: '内容生成', publish: '发布管理', monitor: 'AI收录监测', settings: '系统设置'
   };
   document.querySelector('.page-title').textContent = titleMap[page] || page;
   var area = document.getElementById('contentArea');
@@ -85,6 +98,10 @@ function apiCall(url, options) {
   if (options.body) fetchOptions.body = options.body;
   return fetch(API + url, fetchOptions)
     .then(function(res) {
+      if (res.status === 401) {
+        window.location.href = '/auth/page';
+        return { success: false, detail: 'HTTP 401' };
+      }
       if (!res.ok) {
         return { success: false, detail: 'HTTP ' + res.status };
       }
@@ -100,7 +117,7 @@ function checkApiStatus() {
     var el = document.getElementById('apiStatus');
     if (!el) return;
     if (res && res.api_key_configured) {
-      el.innerHTML = '● API 已配置 (' + (res.api_key_prefix || '') + ')';
+      el.innerHTML = '● API 已配置 (' + escapeHtml(res.api_key_prefix || '') + ')';
       el.className = 'api-status online';
     } else {
       el.textContent = '● API 未配置';
@@ -138,7 +155,7 @@ function renderDashboard(area) {
         var c = recent[i];
         var score = (c.score || 0).toFixed(2);
         var scoreColor = (c.score || 0) >= 0.85 ? 'var(--success)' : (c.score || 0) >= 0.65 ? 'var(--warning)' : 'var(--danger)';
-        html += '<tr><td>' + (c.title || '') + '</td><td>' + (c.industry_id || '') + '</td><td style="color:' + scoreColor + '">' + (c.grade || 'N/A') + ' (' + score + ')</td><td>' + (c.created_at || '') + '</td></tr>';
+        html += '<tr><td>' + escapeHtml(c.title || '') + '</td><td>' + escapeHtml(c.industry_id || '') + '</td><td style="color:' + scoreColor + '">' + escapeHtml(c.grade || 'N/A') + ' (' + score + ')</td><td>' + escapeHtml(c.created_at || '') + '</td></tr>';
       }
       html += '</tbody></table>';
       recentEl.innerHTML = html;
@@ -154,9 +171,9 @@ function renderIndustries(area) {
     var cardsHtml = '';
     for (var i = 0; i < registry.length; i++) {
       var ind = registry[i];
-      cardsHtml += '<div class="card industry-card" data-id="' + ind.id + '" onclick="selectIndustry(\'' + ind.id + '\')">' +
-        '<div class="card-title">' + ind.name + '</div>' +
-        '<p style="color:var(--text-secondary);font-size:13px;margin:8px 0">' + (ind.description || '无描述') + '</p>' +
+      cardsHtml += '<div class="card industry-card" data-id="' + escapeAttr(ind.id) + '" onclick="selectIndustry(\'' + escapeAttr(ind.id) + '\')">' +
+        '<div class="card-title">' + escapeHtml(ind.name) + '</div>' +
+        '<p style="color:var(--text-secondary);font-size:13px;margin:8px 0">' + escapeHtml(ind.description || '无描述') + '</p>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<span class="tag tag-blue">产品: ' + (ind.product_count || 0) + '</span>' +
         '<span class="tag tag-green">关键词: ' + (ind.keywords || []).length + '</span></div></div>';
@@ -203,7 +220,7 @@ function renderKnowledge(area) {
     var industries = registry.map(function(i) { return { id: i.id, name: i.name }; });
     var opts = '';
     for (var i = 0; i < industries.length; i++) {
-      opts += '<option value="' + industries[i].id + '">' + industries[i].name + '</option>';
+      opts += '<option value="' + escapeAttr(industries[i].id) + '">' + escapeHtml(industries[i].name) + '</option>';
     }
     area.innerHTML = '<div class="card"><div class="card-title">选择行业</div>' +
       '<div class="form-group"><label class="form-label">当前行业</label><select class="form-input" id="knowledgeIndustry"><option value="">-- 请选择 --</option>' + opts + '</select></div></div>' +
@@ -326,19 +343,27 @@ function loadKnowledgeData(indId) {
         var pJson = encodeURIComponent(JSON.stringify(p));
         var imgHtml = '';
         var images = p.images || [];
+        var safeName = escapeAttr(name);
+        var safeIndId = escapeAttr(indId);
         if (images.length > 0) {
           for (var j = 0; j < Math.min(images.length, 3); j++) {
-            imgHtml += '<img src="' + images[j].url + '" style="width:40px;height:40px;object-fit:cover;border-radius:4px;margin-right:2px;cursor:pointer" onclick="showProductImages(\'' + indId + '\',\'' + name.replace(/'/g, "\\'") + '\')" title="' + (images[j].description || '') + '">';
+            imgHtml += '<img src="' + escapeAttr(images[j].url) + '" class="prod-img-thumb" data-ind="' + safeIndId + '" data-pname="' + safeName + '" style="width:40px;height:40px;object-fit:cover;border-radius:4px;margin-right:2px;cursor:pointer" title="' + escapeAttr(images[j].description || '') + '">';
           }
           if (images.length > 3) imgHtml += '<span style="font-size:11px;color:var(--text-secondary)">+' + (images.length - 3) + '</span>';
         }
-        html += '<tr><td>' + name + '</td><td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + desc + '</td><td>' + (p.price_range || p.price || '-') + '</td><td>' + imgHtml + '</td><td>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="showProductImages(\'' + indId + '\',\'' + name.replace(/'/g, "\\'") + '\')">图片</button>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editProduct(\'' + indId + '\',decodeURIComponent(\'' + pJson + '\'))">编辑</button>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteProduct(\'' + indId + '\',\'' + name.replace(/'/g, "\\'") + '\')">删除</button></td></tr>';
+        html += '<tr><td>' + escapeHtml(name) + '</td><td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(desc) + '</td><td>' + escapeHtml(p.price_range || p.price || '-') + '</td><td>' + imgHtml + '</td><td>' +
+          '<button class="btn btn-secondary prod-img-btn" data-ind="' + safeIndId + '" data-pname="' + safeName + '" style="padding:2px 8px;font-size:12px;margin-right:4px">图片</button>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editProduct(\'' + safeIndId + '\',decodeURIComponent(\'' + pJson + '\'))">编辑</button>' +
+          '<button class="btn btn-secondary prod-del-btn" data-ind="' + safeIndId + '" data-pname="' + safeName + '" style="padding:2px 8px;font-size:12px;color:var(--danger)">删除</button></td></tr>';
       }
       html += '</tbody></table>';
       el.innerHTML = html;
+      el.onclick = function(e) {
+        var imgBtn = e.target.closest('.prod-img-btn') || e.target.closest('.prod-img-thumb');
+        if (imgBtn) { showProductImages(imgBtn.getAttribute('data-ind'), imgBtn.getAttribute('data-pname')); return; }
+        var delBtn = e.target.closest('.prod-del-btn');
+        if (delBtn) { deleteProduct(delBtn.getAttribute('data-ind'), delBtn.getAttribute('data-pname')); return; }
+      };
     } else {
       el.innerHTML = '<p style="color:var(--text-secondary)">暂无产品数据</p>';
     }
@@ -350,9 +375,9 @@ function loadKnowledgeData(indId) {
       for (var i = 0; i < res.manufacturers.length; i++) {
         var m = res.manufacturers[i];
         var mJson = encodeURIComponent(JSON.stringify(m));
-        html += '<tr><td>' + (m.name || '-') + '</td><td>' + (m.description || '-') + '</td><td>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editManufacturer(\'' + indId + '\',decodeURIComponent(\'' + mJson + '\'))">编辑</button>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteManufacturer(\'' + indId + '\',\'' + (m.name || '').replace(/'/g, "\\'") + '\')">删除</button></td></tr>';
+        html += '<tr><td>' + escapeHtml(m.name || '-') + '</td><td>' + escapeHtml(m.description || '-') + '</td><td>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editManufacturer(\'' + escapeAttr(indId) + '\',decodeURIComponent(\'' + mJson + '\'))">编辑</button>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteManufacturer(\'' + escapeAttr(indId) + '\',\'' + escapeAttr(m.name || '') + '\')">删除</button></td></tr>';
       }
       html += '</tbody></table>';
       el.innerHTML = html;
@@ -369,9 +394,9 @@ function loadKnowledgeData(indId) {
         var val = res.market_data[k];
         var valStr = typeof val === 'object' ? JSON.stringify(val) : String(val);
         var valEnc = encodeURIComponent(valStr);
-        html += '<tr><td>' + k + '</td><td>' + val + '</td><td>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editMarketData(\'' + indId + '\',\'' + k.replace(/'/g, "\\'") + '\',decodeURIComponent(\'' + valEnc + '\'))">编辑</button>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteMarketData(\'' + indId + '\',\'' + k.replace(/'/g, "\\'") + '\')">删除</button></td></tr>';
+        html += '<tr><td>' + escapeHtml(k) + '</td><td>' + escapeHtml(valStr) + '</td><td>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editMarketData(\'' + escapeAttr(indId) + '\',\'' + escapeAttr(k) + '\',decodeURIComponent(\'' + valEnc + '\'))">编辑</button>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteMarketData(\'' + escapeAttr(indId) + '\',\'' + escapeAttr(k) + '\')">删除</button></td></tr>';
       }
       html += '</tbody></table>';
       el.innerHTML = html;
@@ -387,9 +412,9 @@ function loadKnowledgeData(indId) {
         if (k === '_updated_at') continue;
         var val = typeof res.facts[k] === 'object' ? JSON.stringify(res.facts[k], null, 2) : res.facts[k];
         var fJson = encodeURIComponent(JSON.stringify(res.facts[k]));
-        html += '<tr><td>' + k + '</td><td style="max-width:300px;overflow:hidden;text-overflow:ellipsis">' + val + '</td><td>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editFact(\'' + indId + '\',\'' + k.replace(/'/g, "\\'") + '\',decodeURIComponent(\'' + fJson + '\'))">编辑</button>' +
-          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteFact(\'' + indId + '\',\'' + k.replace(/'/g, "\\'") + '\')">删除</button></td></tr>';
+        html += '<tr><td>' + escapeHtml(k) + '</td><td style="max-width:300px;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(val) + '</td><td>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;margin-right:4px" onclick="editFact(\'' + escapeAttr(indId) + '\',\'' + escapeAttr(k) + '\',decodeURIComponent(\'' + fJson + '\'))">编辑</button>' +
+          '<button class="btn btn-secondary" style="padding:2px 8px;font-size:12px;color:var(--danger)" onclick="deleteFact(\'' + escapeAttr(indId) + '\',\'' + escapeAttr(k) + '\')">删除</button></td></tr>';
       }
       html += '</tbody></table>';
       el.innerHTML = html;
@@ -418,6 +443,41 @@ function closeModal() {
   if (m) m.remove();
 }
 
+// 页面内 HTML 排版预览（modal + iframe srcdoc，替代 window.open + document.write，避免被浏览器拦截）
+function showHtmlPreview(html) {
+  closeHtmlPreview();
+  var overlay = document.createElement('div');
+  overlay.id = 'htmlPreviewModal';
+  overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center';
+  var box = document.createElement('div');
+  box.style.cssText = 'background:#fff;border-radius:8px;width:440px;max-width:95%;height:85vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.3)';
+  var header = document.createElement('div');
+  header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)';
+  var title = document.createElement('h3');
+  title.style.cssText = 'margin:0;font-size:15px';
+  title.textContent = '排版预览';
+  var closeBtn = document.createElement('button');
+  closeBtn.textContent = '×';
+  closeBtn.style.cssText = 'background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-secondary)';
+  closeBtn.onclick = closeHtmlPreview;
+  header.appendChild(title);
+  header.appendChild(closeBtn);
+  var iframe = document.createElement('iframe');
+  iframe.style.cssText = 'flex:1;border:none;width:100%';
+  iframe.setAttribute('sandbox', '');
+  box.appendChild(header);
+  box.appendChild(iframe);
+  overlay.appendChild(box);
+  overlay.addEventListener('click', function(e) { if (e.target === overlay) closeHtmlPreview(); });
+  document.body.appendChild(overlay);
+  iframe.srcdoc = html;
+}
+
+function closeHtmlPreview() {
+  var m = document.getElementById('htmlPreviewModal');
+  if (m) m.remove();
+}
+
 function showProductImages(indId, productName) {
   apiCall('/knowledge/' + indId + '/products/' + encodeURIComponent(productName) + '/images').then(function(res) {
     if (!res.success) { toast('获取图片失败', 'error'); return; }
@@ -426,17 +486,19 @@ function showProductImages(indId, productName) {
     var imgListHtml = '';
     for (var i = 0; i < images.length; i++) {
       var img = images[i];
+      var safeImgUrl = escapeAttr(img.url);
       imgListHtml += '<div style="display:inline-block;margin:8px;text-align:center;vertical-align:top">' +
-        '<img src="' + img.url + '" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid var(--border)"><br>' +
-        '<span style="font-size:11px;color:var(--text-secondary)">' + (typeLabels[img.type] || img.type) + '</span><br>' +
-        '<span style="font-size:11px;max-width:120px;display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (img.description || '') + '</span><br>' +
-        '<button class="btn btn-secondary" style="padding:1px 6px;font-size:10px;color:var(--danger);margin-top:4px" onclick="deleteProductImage(\'' + indId + '\',\'' + productName.replace(/'/g, "\\'") + '\',\'' + img.url + '\')">删除</button>' +
+        '<img src="' + escapeAttr(img.url) + '" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid var(--border)"><br>' +
+        '<span style="font-size:11px;color:var(--text-secondary)">' + escapeHtml(typeLabels[img.type] || img.type) + '</span><br>' +
+        '<span style="font-size:11px;max-width:120px;display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(img.description || '') + '</span><br>' +
+        '<button class="btn btn-secondary img-del-btn" data-ind="' + escapeAttr(indId) + '" data-pname="' + escapeAttr(productName) + '" data-imgurl="' + safeImgUrl + '" style="padding:1px 6px;font-size:10px;color:var(--danger);margin-top:4px">删除</button>' +
         '</div>';
     }
     if (images.length === 0) {
       imgListHtml = '<p style="color:var(--text-secondary);margin:12px 0">暂无图片，点击下方上传</p>';
     }
-    var body = '<div id="productImageList" style="margin-bottom:16px">' + imgListHtml + '</div>' +
+    var body = '<div id="imgUploadCtx" data-ind="' + escapeAttr(indId) + '" data-pname="' + escapeAttr(productName) + '" style="display:none"></div>' +
+      '<div id="productImageList" style="margin-bottom:16px">' + imgListHtml + '</div>' +
       '<div style="border-top:1px solid var(--border);padding-top:16px">' +
       '<h4 style="margin:0 0 12px">上传新图片</h4>' +
       '<div class="form-group"><label class="form-label">图片类型</label><select class="form-input" id="imgUploadType">' +
@@ -447,49 +509,94 @@ function showProductImages(indId, productName) {
       'onclick="document.getElementById(\'imgFileInput\').click()" ' +
       'ondragover="event.preventDefault();this.style.borderColor=\'var(--primary)\'" ' +
       'ondragleave="this.style.borderColor=\'var(--border)\'" ' +
-      'ondrop="event.preventDefault();this.style.borderColor=\'var(--border)\';handleImageDrop(event,\'' + indId + '\',\'' + productName.replace(/'/g, "\\'") + '\')">' +
-      '<p style="margin:0;color:var(--text-secondary)">点击选择图片 或 拖拽到此处</p>' +
+      'ondrop="event.preventDefault();this.style.borderColor=\'var(--border)\';_imgDropHandler(event)">' +
+      '<div id="imgPreviewArea"></div>' +
+      '<p id="imgDropHint" style="margin:0;color:var(--text-secondary)">点击选择图片 或 拖拽到此处</p>' +
       '<p style="margin:4px 0 0;font-size:12px;color:var(--text-secondary)">支持 jpg/png，单文件最大5MB</p>' +
       '</div>' +
-      '<input type="file" id="imgFileInput" accept="image/jpeg,image/png,image/jpg" style="display:none" onchange="handleImageUpload(this.files,\'' + indId + '\',\'' + productName.replace(/'/g, "\\'") + '\')">' +
+      '<input type="file" id="imgFileInput" accept="image/jpeg,image/png,image/jpg" style="display:none" onchange="_imgFileChangeHandler(this.files)">' +
       '<div id="imgUploadStatus" style="margin-top:8px"></div>' +
       '</div>';
-    showModal('产品图片 - ' + productName, body, function() { closeModal(); loadKnowledgeData(indId); });
+    showModal('产品图片 - ' + escapeHtml(productName), body, function() {
+      _doImageUpload(indId, productName);
+    });
     var saveBtn = document.getElementById('modalSaveBtn');
-    if (saveBtn) { saveBtn.textContent = '完成'; }
+    if (saveBtn) { saveBtn.id = 'modalImgSaveBtn'; }
+    document.getElementById('productImageList').addEventListener('click', function(e) {
+      var btn = e.target.closest('.img-del-btn');
+      if (!btn) return;
+      var dInd = btn.getAttribute('data-ind');
+      var dPname = btn.getAttribute('data-pname');
+      var dUrl = btn.getAttribute('data-imgurl');
+      deleteProductImage(dInd, dPname, dUrl);
+    });
   });
 }
 
-function handleImageUpload(files, indId, productName) {
+var _pendingImageFile = null;
+var _pendingImagePreviewUrl = null;
+
+function _imgCtx() {
+  var el = document.getElementById('imgUploadCtx');
+  if (!el) return null;
+  return { indId: el.getAttribute('data-ind'), productName: el.getAttribute('data-pname') };
+}
+
+function _imgDropHandler(event) {
+  event.dataTransfer.dropEffect = 'copy';
+  _previewSelectedFile(event.dataTransfer.files);
+}
+
+function _imgFileChangeHandler(files) {
+  _previewSelectedFile(files);
+}
+
+function _previewSelectedFile(files) {
   if (!files || files.length === 0) return;
   var file = files[0];
   if (file.size > 5 * 1024 * 1024) { toast('文件超过5MB限制', 'error'); return; }
   if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) { toast('仅支持jpg/png格式', 'error'); return; }
+  _pendingImageFile = file;
+  if (_pendingImagePreviewUrl) { URL.revokeObjectURL(_pendingImagePreviewUrl); }
+  _pendingImagePreviewUrl = URL.createObjectURL(file);
+  var preview = document.getElementById('imgPreviewArea');
+  var hint = document.getElementById('imgDropHint');
+  if (preview) {
+    preview.innerHTML = '<img src="' + _pendingImagePreviewUrl + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-bottom:8px"><br><span style="font-size:12px;color:var(--primary)">' + escapeHtml(file.name) + ' (' + (file.size / 1024).toFixed(1) + 'KB) - 点击"保存"上传</span>';
+  }
+  if (hint) hint.style.display = 'none';
+  var saveBtn = document.getElementById('modalImgSaveBtn');
+  if (saveBtn) { saveBtn.style.fontWeight = 'bold'; }
+}
+
+function _doImageUpload(indId, productName) {
+  if (!_pendingImageFile) { closeModal(); return; }
+  var file = _pendingImageFile;
   var imgType = document.getElementById('imgUploadType') ? document.getElementById('imgUploadType').value : 'product_main';
   var imgDesc = document.getElementById('imgUploadDesc') ? document.getElementById('imgUploadDesc').value.trim() : '';
   var formData = new FormData();
   formData.append('file', file);
   formData.append('image_type', imgType);
   formData.append('description', imgDesc || file.name);
-  var statusEl = document.getElementById('imgUploadStatus');
-  if (statusEl) statusEl.innerHTML = '<p style="color:var(--text-secondary)">上传中...</p>';
+  var saveBtn = document.getElementById('modalImgSaveBtn');
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '上传中...'; }
   fetch('/knowledge/' + indId + '/products/' + encodeURIComponent(productName) + '/upload-image', {
     method: 'POST', body: formData, credentials: 'same-origin'
   }).then(function(r) { return r.json(); }).then(function(res) {
     if (res.success) {
       toast('图片上传成功！', 'success');
-      if (statusEl) statusEl.innerHTML = '<p style="color:var(--success)">上传成功！</p>';
+      _pendingImageFile = null;
+      if (_pendingImagePreviewUrl) { URL.revokeObjectURL(_pendingImagePreviewUrl); _pendingImagePreviewUrl = null; }
+      closeModal();
       showProductImages(indId, productName);
     } else {
       toast('上传失败: ' + (res.detail || ''), 'error');
-      if (statusEl) statusEl.innerHTML = '<p style="color:var(--danger)">上传失败: ' + (res.detail || '') + '</p>';
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '保存'; }
     }
   }).catch(function(e) {
     toast('上传失败', 'error');
-    if (statusEl) statusEl.innerHTML = '<p style="color:var(--danger)">上传失败</p>';
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '保存'; }
   });
-  var fileInput = document.getElementById('imgFileInput');
-  if (fileInput) fileInput.value = '';
 }
 
 function handleImageDrop(event, indId, productName) {
@@ -512,10 +619,10 @@ function editProduct(indId, productJson) {
   try { p = JSON.parse(productJson); } catch(e) { p = {}; }
   var features = (p.features || p.application_scenario || []);
   var featStr = Array.isArray(features) ? features.join(', ') : (features || '');
-  var body = '<div class="form-group"><label class="form-label">产品名称</label><input class="form-input" id="editProductName" value="' + (p.name || p.model || '').replace(/"/g, '&quot;') + '"></div>' +
-    '<div class="form-group"><label class="form-label">产品详细描述</label><textarea class="form-input" id="editProductDesc" rows="4">' + (p.description || '').replace(/</g, '&lt;') + '</textarea></div>' +
-    '<div class="form-group"><label class="form-label">关键特点（逗号分隔）</label><input class="form-input" id="editProductFeatures" value="' + featStr.replace(/"/g, '&quot;') + '"></div>' +
-    '<div class="form-group"><label class="form-label">价格区间</label><input class="form-input" id="editProductPrice" value="' + (p.price_range || p.price || '').replace(/"/g, '&quot;') + '"></div>';
+  var body = '<div class="form-group"><label class="form-label">产品名称</label><input class="form-input" id="editProductName" value="' + escapeAttr(p.name || p.model || '') + '"></div>' +
+    '<div class="form-group"><label class="form-label">产品详细描述</label><textarea class="form-input" id="editProductDesc" rows="4">' + escapeHtml(p.description || '') + '</textarea></div>' +
+    '<div class="form-group"><label class="form-label">关键特点（逗号分隔）</label><input class="form-input" id="editProductFeatures" value="' + escapeAttr(featStr) + '"></div>' +
+    '<div class="form-group"><label class="form-label">价格区间</label><input class="form-input" id="editProductPrice" value="' + escapeAttr(p.price_range || p.price || '') + '"></div>';
   showModal('编辑产品', body, function() {
     var updated = {
       name: document.getElementById('editProductName').value.trim(),
@@ -534,8 +641,8 @@ function editProduct(indId, productJson) {
 function editManufacturer(indId, mfrJson) {
   var m;
   try { m = JSON.parse(mfrJson); } catch(e) { m = {}; }
-  var body = '<div class="form-group"><label class="form-label">厂家名称</label><input class="form-input" id="editMfrName" value="' + (m.name || '').replace(/"/g, '&quot;') + '"></div>' +
-    '<div class="form-group"><label class="form-label">厂家描述</label><textarea class="form-input" id="editMfrDesc" rows="4">' + (m.description || '').replace(/</g, '&lt;') + '</textarea></div>';
+  var body = '<div class="form-group"><label class="form-label">厂家名称</label><input class="form-input" id="editMfrName" value="' + escapeAttr(m.name || '') + '"></div>' +
+    '<div class="form-group"><label class="form-label">厂家描述</label><textarea class="form-input" id="editMfrDesc" rows="4">' + escapeHtml(m.description || '') + '</textarea></div>';
   showModal('编辑厂家', body, function() {
     var updated = {
       name: document.getElementById('editMfrName').value.trim(),
@@ -550,8 +657,8 @@ function editManufacturer(indId, mfrJson) {
 }
 
 function editMarketData(indId, key, val) {
-  var body = '<div class="form-group"><label class="form-label">数据项名称</label><input class="form-input" id="editMarketKey" value="' + key.replace(/"/g, '&quot;') + '"></div>' +
-    '<div class="form-group"><label class="form-label">数据值</label><input class="form-input" id="editMarketValue" value="' + String(val).replace(/"/g, '&quot;') + '"></div>';
+  var body = '<div class="form-group"><label class="form-label">数据项名称</label><input class="form-input" id="editMarketKey" value="' + escapeAttr(key) + '"></div>' +
+    '<div class="form-group"><label class="form-label">数据值</label><input class="form-input" id="editMarketValue" value="' + escapeAttr(String(val)) + '"></div>';
   showModal('编辑市场数据', body, function() {
     var newKey = document.getElementById('editMarketKey').value.trim();
     var newVal = document.getElementById('editMarketValue').value.trim();
@@ -568,8 +675,8 @@ function editFact(indId, category, factJson) {
   var f;
   try { f = JSON.parse(factJson); } catch(e) { f = { value: factJson }; }
   var factStr = typeof f === 'object' ? JSON.stringify(f, null, 2) : String(f);
-  var body = '<div class="form-group"><label class="form-label">事实类别</label><input class="form-input" id="editFactCategory" value="' + category.replace(/"/g, '&quot;') + '"></div>' +
-    '<div class="form-group"><label class="form-label">事实内容</label><textarea class="form-input" id="editFactData" rows="4">' + factStr.replace(/</g, '&lt;') + '</textarea></div>';
+  var body = '<div class="form-group"><label class="form-label">事实类别</label><input class="form-input" id="editFactCategory" value="' + escapeAttr(category) + '"></div>' +
+    '<div class="form-group"><label class="form-label">事实内容</label><textarea class="form-input" id="editFactData" rows="4">' + escapeHtml(factStr) + '</textarea></div>';
   showModal('编辑行业事实', body, function() {
     var newCat = document.getElementById('editFactCategory').value.trim();
     var dataRaw = document.getElementById('editFactData').value.trim();
@@ -618,7 +725,7 @@ function renderContent(area) {
     var industries = registry.map(function(i) { return { id: i.id, name: i.name }; });
     var opts = '';
     for (var i = 0; i < industries.length; i++) {
-      opts += '<option value="' + industries[i].id + '">' + industries[i].name + '</option>';
+      opts += '<option value="' + escapeAttr(industries[i].id) + '">' + escapeHtml(industries[i].name) + '</option>';
     }
     area.innerHTML = '<div class="card"><div class="card-title">AI 内容生成</div>' +
       '<div class="form-group"><label class="form-label">行业</label><select class="form-input" id="contentIndustry"><option value="">-- 请选择 --</option>' + opts + '</select></div>' +
@@ -634,14 +741,29 @@ function renderContent(area) {
       var contentType = document.getElementById('contentType').value;
       if (!industryId) { toast('请选择行业', 'error'); return; }
       if (!keyword) { toast('请输入关键词', 'error'); return; }
-      toast('AI 正在生成内容，请稍候...', 'info');
+      toast('AI 正在生成内容，通常需要1-3分钟，请耐心等待...', 'info');
       var btn = document.getElementById('generateBtn');
       btn.disabled = true;
-      btn.textContent = '生成中...';
-      apiCall('/content/generate', {
+      btn.textContent = '生成中(0s)...';
+      var genStart = Date.now();
+      var genTimer = setInterval(function() {
+        var sec = Math.round((Date.now() - genStart) / 1000);
+        btn.textContent = '生成中(' + sec + 's)...';
+      }, 1000);
+      var ctrl = new AbortController();
+      var timeout = setTimeout(function() { ctrl.abort(); }, 180000);
+      fetch(API + '/content/generate', {
         method: 'POST',
-        body: JSON.stringify({ industry_id: industryId, keyword: keyword, platform: platform, content_type: contentType })
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ industry_id: industryId, keyword: keyword, platform: platform, content_type: contentType }),
+        signal: ctrl.signal
+      }).then(function(r) {
+        clearTimeout(timeout);
+        if (!r.ok) return { success: false, detail: 'HTTP ' + r.status };
+        return r.json();
       }).then(function(res) {
+        clearInterval(genTimer);
         btn.disabled = false;
         btn.textContent = '开始 AI 生成';
         var resultEl = document.getElementById('generateResult');
@@ -657,7 +779,7 @@ function renderContent(area) {
             '<div class="stat-card"><div class="stat-value">' + grade + '</div><div class="stat-label">等级</div></div>' +
             '<div class="stat-card"><div class="stat-value">' + (res.attempts || 1) + '</div><div class="stat-label">生成次数</div></div>' +
             '</div>' +
-            '<h4 style="margin:12px 0 8px">' + (res.content ? (res.content.title || '无标题') : '无标题') + '</h4>' +
+            '<h4 style="margin:12px 0 8px">' + escapeHtml(res.content ? (res.content.title || '无标题') : '无标题') + '</h4>' +
             '<div class="content-body" id="contentBody" style="max-height:400px;overflow-y:auto;border:1px solid var(--border);padding:16px;border-radius:6px;line-height:1.8"></div>' +
             '<div style="margin-top:12px;display:flex;gap:8px">' +
             '<button class="btn btn-primary" id="previewHtmlBtn" style="flex:1">📄 预览排版效果</button>' +
@@ -675,9 +797,7 @@ function renderContent(area) {
               toast('正在生成HTML预览...', 'info');
               fetch('/content/' + contentId + '/html?theme=wechat', { credentials: 'same-origin' }).then(function(r) { return r.json(); }).then(function(data) {
                 if (data && data.html) {
-                  var w = window.open('', '_blank', 'width=420,height=800');
-                  w.document.write(data.html);
-                  w.document.close();
+                  showHtmlPreview(data.html);
                 } else {
                   toast('HTML生成失败', 'error');
                 }
@@ -701,7 +821,7 @@ function renderContent(area) {
           }
         } else {
           var msg = (res && res.detail) ? res.detail : '生成失败，请检查 API 配置';
-          contentEl.innerHTML = '<p style="color:var(--danger)">' + msg + '</p>';
+          contentEl.innerHTML = '<p style="color:var(--danger)">' + escapeHtml(msg) + '</p>';
         }
       });
     });
@@ -714,14 +834,14 @@ function renderPublish(area) {
     var itemsHtml = '';
     for (var i = 0; i < contents.length; i++) {
       var c = contents[i];
-      itemsHtml += '<div class="publish-item" data-id="' + c.id + '">' +
-        '<div><strong>' + c.title + '</strong><span class="tag tag-blue" style="margin-left:8px">' + c.industry_id + '</span>' +
-        '<span class="tag tag-green" style="margin-left:4px">' + (c.grade || 'N/A') + '</span></div>' +
+      itemsHtml += '<div class="publish-item" data-id="' + escapeAttr(c.id) + '">' +
+        '<div><strong>' + escapeHtml(c.title) + '</strong><span class="tag tag-blue" style="margin-left:8px">' + escapeHtml(c.industry_id) + '</span>' +
+        '<span class="tag tag-green" style="margin-left:4px">' + escapeHtml(c.grade || 'N/A') + '</span></div>' +
         '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
         '<label><input type="checkbox" class="plat-check" value="baijiahao" checked> 百家号</label>' +
         '<label><input type="checkbox" class="plat-check" value="zhihu"> 知乎</label>' +
         '<label><input type="checkbox" class="plat-check" value="toutiao"> 头条</label>' +
-        '<button class="btn btn-secondary" style="padding:2px 10px;font-size:12px;margin-left:auto;color:var(--danger)" onclick="deleteContent(\'' + c.id + '\')">删除</button></div></div>';
+        '<button class="btn btn-secondary" style="padding:2px 10px;font-size:12px;margin-left:auto;color:var(--danger)" onclick="deleteContent(\'' + escapeAttr(c.id) + '\')">删除</button></div></div>';
     }
     area.innerHTML = '<div class="card"><div class="card-title">选择要发布的内容</div>' +
       '<div id="publishContents">' + (contents.length === 0 ? '<p style="color:var(--text-secondary)">暂无内容，请先在「内容生成」中创建</p>' : itemsHtml) + '</div>' +
@@ -747,15 +867,26 @@ function renderPublish(area) {
             }));
           })(items[i]);
         }
+        if (promises.length === 0) {
+          toast('请至少为一个内容选择发布平台', 'error');
+          return;
+        }
+        publishBtn.disabled = true;
+        publishBtn.textContent = '发布中...';
+        toast('正在发布，请耐心等待（可能需要1-2分钟）...', 'info');
         Promise.all(promises).then(function() {
+          publishBtn.disabled = false;
+          publishBtn.textContent = '发布选中内容';
           if (successCount > 0) {
             toast('发布完成！成功 ' + successCount + ' 条' + (failCount > 0 ? '，失败 ' + failCount + ' 条' : ''), successCount > 0 && failCount === 0 ? 'success' : 'warning');
           } else if (failCount > 0) {
-            toast('发布失败', 'error');
-          } else {
-            toast('请至少为一个内容选择发布平台', 'error');
+            toast('发布失败 ' + failCount + ' 条', 'error');
           }
           loadPublishRecords();
+        }).catch(function(e) {
+          publishBtn.disabled = false;
+          publishBtn.textContent = '发布选中内容';
+          toast('发布异常: ' + (e.message || e), 'error');
         });
       });
     }
@@ -776,11 +907,14 @@ function loadPublishRecords() {
       var r = res.records[i];
       var statusTag = r.status === 'published' ? '<span class="tag tag-green">已发布</span>' :
                       r.status === 'draft' ? '<span class="tag tag-yellow">草稿</span>' :
+                      r.status === 'failed' ? '<span class="tag tag-red">失败</span>' :
+                      r.status === 'login_required' ? '<span class="tag tag-red">需登录</span>' :
                       '<span class="tag tag-blue">处理中</span>';
-      html += '<tr><td>' + (r.title || '-') + '</td><td>' + r.platform + '</td><td>' + statusTag + '</td><td>' + r.time + '</td></tr>';
+      var errorMsg = (r.status === 'failed' || r.status === 'login_required') && (r.error || r.message) ? ' <small style="color:var(--text-secondary)">(' + escapeHtml(r.error || r.message) + ')</small>' : '';
+      html += '<tr><td>' + escapeHtml(r.title || '-') + '</td><td>' + escapeHtml(r.platform) + '</td><td>' + statusTag + errorMsg + '</td><td>' + escapeHtml(r.time) + '</td></tr>';
     }
-    html += '</tbody></table>';
-    el.innerHTML = html;
+      html += '</tbody></table>';
+      el.innerHTML = html;
   });
 }
 
@@ -792,39 +926,186 @@ function deleteContent(contentId) {
   }).catch(function() { toast('删除失败', 'error'); });
 }
 
+var _monitorTrendChart = null;
+var _monitorPlatformNames = { deepseek: 'DeepSeek', doubao: '豆包', wenxin: '文心一言', kimi: 'Kimi', xinghuo: '讯飞星火' };
+var _monitorQualityLabels = { direct: '直接推荐', reference: '参考引用', implicit: '间接提及' };
+var _monitorQualityClass = { direct: 'quality-direct', reference: 'quality-reference', implicit: 'quality-implicit' };
+
 function renderMonitor(area) {
-  area.innerHTML = '<div class="card"><div class="card-title">发布效果概览</div><div id="monitorStats"><p style="color:var(--text-secondary)">加载中...</p></div></div>' +
-    '<div class="card"><div class="card-title">详细发布记录</div><div id="monitorRecords"><p style="color:var(--text-secondary)">加载中...</p></div></div>';
-  apiCall('/stats').then(function(statsRes) {
-    var statsEl = document.getElementById('monitorStats');
-    if (statsRes && statsRes.success) {
-      statsEl.innerHTML = '<div class="stats-grid">' +
-        '<div class="stat-card"><div class="stat-value">' + statsRes.industries + '</div><div class="stat-label">行业数</div></div>' +
-        '<div class="stat-card"><div class="stat-value">' + statsRes.products + '</div><div class="stat-label">产品数</div></div>' +
-        '<div class="stat-card"><div class="stat-value">' + statsRes.contents + '</div><div class="stat-label">已生成内容</div></div>' +
-        '<div class="stat-card"><div class="stat-value">' + statsRes.published + '</div><div class="stat-label">已发布</div></div>' +
-        '</div>';
-    }
+  area.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">' +
+      '<div></div>' +
+      '<div style="display:flex;gap:8px">' +
+        '<button class="btn btn-primary" id="monCreateTaskBtn">+ 新建监测任务</button>' +
+        '<button class="btn btn-secondary" id="monRefreshBtn">刷新数据</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="stats-grid">' +
+      '<div class="stat-card"><div class="stat-value" id="monTodayMentions">0</div><div class="stat-label">今日收录总量</div><div id="monMentionsChange" style="font-size:12px;margin-top:4px"></div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monFoundKeywords">0</div><div class="stat-label">覆盖搜索词</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monPlatformsActive">0</div><div class="stat-label">监测平台数</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monTotalKeywords">0</div><div class="stat-label">累计搜索词</div></div>' +
+    '</div>' +
+    '<div style="display:flex;gap:16px;margin-bottom:16px">' +
+      '<div class="card" style="flex:2"><div class="card-title">AI平台收录分布</div><div id="monPlatformDist"><p style="color:var(--text-secondary)">加载中...</p></div></div>' +
+      '<div class="card" style="flex:1"><div class="card-title">告警 <span id="monAlertCount" style="background:var(--danger);color:#fff;font-size:11px;padding:1px 6px;border-radius:10px">0</span></div><div id="monAlertList" style="max-height:200px;overflow-y:auto"><p style="color:var(--text-secondary)">暂无告警</p></div></div>' +
+    '</div>' +
+    '<div class="card"><div class="card-title">收录趋势（近30天）</div><div style="position:relative;height:260px"><canvas id="monTrendChart"></canvas></div></div>' +
+    '<div class="card"><div class="card-title">监测任务</div><div id="monTaskList"><p style="color:var(--text-secondary)">加载中...</p></div></div>' +
+    '<div class="card"><div class="card-title">关键词收录详情</div><div id="monResultsTable"><p style="color:var(--text-secondary)">加载中...</p></div></div>';
+
+  document.getElementById('monCreateTaskBtn').onclick = function() { _monShowCreateTaskModal(); };
+  document.getElementById('monRefreshBtn').onclick = function() { _monLoadDashboard(); };
+
+  _monLoadDashboard();
+}
+
+function _monLoadDashboard() {
+  apiCall('/monitor/dashboard').then(function(data) {
+    if (!data || !data.success) return;
+    var today = data.today || {};
+    var overall = data.overall || {};
+    document.getElementById('monTodayMentions').textContent = today.total_mentions || 0;
+    document.getElementById('monFoundKeywords').textContent = today.found_keywords || 0;
+    document.getElementById('monPlatformsActive').textContent = today.platforms_active || 0;
+    document.getElementById('monTotalKeywords').textContent = overall.total_keywords || 0;
+    var changeEl = document.getElementById('monMentionsChange');
+    var ch = today.change_from_yesterday || 0;
+    changeEl.textContent = ch > 0 ? '↑ +' + ch + ' 较昨日' : ch < 0 ? '↓ ' + ch + ' 较昨日' : '';
+    changeEl.style.color = ch > 0 ? 'var(--success)' : ch < 0 ? 'var(--danger)' : '';
+    _monRenderPlatformDist(overall.platforms || []);
+    _monRenderTrend(data.trend || []);
+    _monRenderResults(data.recent_results || []);
   });
-  apiCall('/publish/records').then(function(recordsRes) {
-    var recordsEl = document.getElementById('monitorRecords');
-    if (!recordsRes || !recordsRes.success || !recordsRes.records || recordsRes.total === 0) {
-      recordsEl.innerHTML = '<p style="color:var(--text-secondary)">暂无发布记录。先去「发布管理」发布内容吧！</p>';
-      return;
-    }
-    var html = '<p style="color:var(--text-secondary);margin-bottom:12px">共 ' + recordsRes.total + ' 条记录</p>';
-    html += '<table class="table"><thead><tr><th>内容ID</th><th>行业</th><th>平台</th><th>状态</th><th>标题</th><th>发布时间</th></tr></thead><tbody>';
-    for (var i = 0; i < recordsRes.records.length; i++) {
-      var r = recordsRes.records[i];
-      var statusTag = r.status === 'published' ? '<span class="tag tag-green">已发布</span>' :
-                      r.status === 'draft' ? '<span class="tag tag-yellow">草稿</span>' :
-                      '<span class="tag tag-blue">处理中</span>';
-      html += '<tr><td>' + (r.content_id || '-') + '</td><td>' + (r.industry_id || '-') + '</td><td>' + r.platform + '</td><td>' + statusTag + '</td><td>' + (r.title || '-') + '</td><td>' + r.time + '</td></tr>';
-    }
-    html += '</tbody></table>';
-    recordsEl.innerHTML = html;
+  apiCall('/monitor/tasks').then(function(data) {
+    if (!data || !data.success) return;
+    _monRenderTasks(data.tasks || []);
+  });
+  apiCall('/monitor/alerts').then(function(data) {
+    if (!data || !data.success) return;
+    var alerts = data.alerts || [];
+    var unread = alerts.filter(function(a) { return !a.is_read; }).length;
+    document.getElementById('monAlertCount').textContent = unread;
+    var el = document.getElementById('monAlertList');
+    if (!alerts.length) { el.innerHTML = '<p style="color:var(--text-secondary)">暂无告警</p>'; return; }
+    el.innerHTML = alerts.slice(0, 10).map(function(a) {
+      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;' + (a.is_read ? 'opacity:0.5' : '') + '"><div>' + _monEsc(a.message) + '</div><div style="font-size:11px;color:var(--text-secondary)">' + _monFmtTime(a.created_at) + '</div></div>';
+    }).join('');
   });
 }
+
+function _monRenderPlatformDist(platforms) {
+  var el = document.getElementById('monPlatformDist');
+  if (!platforms.length) { el.innerHTML = '<p style="color:var(--text-secondary)">暂无数据</p>'; return; }
+  var maxC = Math.max.apply(null, platforms.map(function(p) { return p.count; })) || 1;
+  el.innerHTML = platforms.map(function(p) {
+    var pct = (p.count / maxC * 100).toFixed(1);
+    return '<div style="display:flex;align-items:center;gap:12px;margin:8px 0">' +
+      '<span style="min-width:80px;font-size:14px">' + (_monitorPlatformNames[p.name] || escapeHtml(p.name)) + '</span>' +
+      '<span style="min-width:40px;text-align:right;font-weight:600;color:var(--primary);font-size:14px">' + p.count + '</span>' +
+      '<div style="flex:1;height:8px;background:var(--bg-secondary);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:linear-gradient(90deg,var(--primary),#06b6d4);border-radius:4px;transition:width 0.5s"></div></div></div>';
+  }).join('');
+}
+
+function _monRenderTrend(trend) {
+  var ctx = document.getElementById('monTrendChart');
+  if (!ctx) return;
+  var labels = trend.map(function(t) { return t.date; });
+  var foundData = trend.map(function(t) { return t.found; });
+  var totalData = trend.map(function(t) { return t.total; });
+  if (_monitorTrendChart) { _monitorTrendChart.data.labels = labels; _monitorTrendChart.data.datasets[0].data = foundData; _monitorTrendChart.data.datasets[1].data = totalData; _monitorTrendChart.update(); return; }
+  _monitorTrendChart = new Chart(ctx, { type: 'line', data: { labels: labels, datasets: [{ label: '已收录', data: foundData, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.3 }, { label: '总检测', data: totalData, borderColor: '#9ca3af', backgroundColor: 'rgba(156,163,175,0.1)', fill: true, tension: 0.3 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } }, x: { ticks: { maxTicksLimit: 15 } } }, plugins: { legend: { position: 'top' } } } });
+}
+
+function _monRenderResults(results) {
+  var el = document.getElementById('monResultsTable');
+  if (!results.length) { el.innerHTML = '<p style="color:var(--text-secondary)">暂无数据</p>'; return; }
+  var html = '<table class="table"><thead><tr><th>关键词</th><th>品牌</th><th>平台</th><th>收录状态</th><th>引用质量</th><th>排名</th><th>引用片段</th><th>检测时间</th></tr></thead><tbody>';
+  for (var i = 0; i < results.length; i++) {
+    var r = results[i];
+    var pName = _monitorPlatformNames[r.platform] || escapeHtml(r.platform);
+    var pBadge = '<span style="font-size:12px;padding:2px 8px;border-radius:10px;background:' + (r.platform === 'deepseek' ? '#eff6ff;color:#2563eb' : '#fef3c7;color:#d97706') + '">' + pName + '</span>';
+    var foundTag = r.found ? '<span style="color:#10b981;font-weight:500">✓ 已收录</span>' : '<span style="color:#ef4444;font-weight:500">✗ 未收录</span>';
+    var qLabel = _monitorQualityLabels[r.citation_quality] || '-';
+    var qClass = _monitorQualityClass[r.citation_quality] || '';
+    var qStyle = r.citation_quality === 'direct' ? 'color:#3b82f6;font-weight:600' : r.citation_quality === 'reference' ? 'color:#f59e0b;font-weight:500' : 'color:#6b7280';
+    var snippet = (r.content_snippet || '').substring(0, 50);
+    html += '<tr><td>' + _monEsc(r.keyword) + '</td><td>' + _monEsc(r.brand) + '</td><td>' + pBadge + '</td><td>' + foundTag + '</td><td style="' + qStyle + '">' + qLabel + '</td><td>' + (r.rank_position || '-') + '</td><td title="' + _monEsc(r.content_snippet || '') + '">' + _monEsc(snippet) + '</td><td>' + _monFmtTime(r.search_time) + '</td></tr>';
+  }
+  html += '</tbody></table>';
+  el.innerHTML = html;
+}
+
+function _monRenderTasks(tasks) {
+  var el = document.getElementById('monTaskList');
+  if (!tasks.length) { el.innerHTML = '<p style="color:var(--text-secondary)">暂无监测任务，点击右上角创建</p>'; return; }
+  el.innerHTML = tasks.map(function(t) {
+    var pStr = (t.platforms || []).map(function(p) { return _monitorPlatformNames[p] || escapeHtml(p); }).join(', ');
+    return '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px">' +
+      '<div><div style="font-weight:500">' + _monEsc(t.name) + '</div><div style="font-size:12px;color:var(--text-secondary);margin-top:4px"><span>关键词: ' + t.keywords.length + '个</span> <span>品牌: ' + _monEsc(t.brands.join(', ')) + '</span> <span>平台: ' + pStr + '</span> <span>频率: ' + escapeHtml(t.frequency) + '</span>' + (t.last_run_at ? ' <span>上次: ' + _monFmtTime(t.last_run_at) + '</span>' : '') + '</div></div>' +
+      '<div style="display:flex;gap:8px"><button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="_monRunTask(\'' + escapeAttr(t.id) + '\',this)">立即执行</button><button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;color:var(--danger)" onclick="_monDeleteTask(\'' + escapeAttr(t.id) + '\')">删除</button></div></div>';
+  }).join('');
+}
+
+function _monShowCreateTaskModal() {
+  var overlay = document.createElement('div');
+  overlay.id = 'monModal';
+  overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center';
+  overlay.innerHTML =
+    '<div style="background:#fff;border-radius:12px;width:500px;max-height:80vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.2)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #e5e7eb"><h3 style="margin:0">新建监测任务</h3><button onclick="document.getElementById(\'monModal\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#6b7280">&times;</button></div>' +
+      '<div style="padding:20px">' +
+        '<div class="form-group"><label class="form-label">任务名称</label><input class="form-input" id="monTaskName" placeholder="例：油罐车品牌监测"></div>' +
+        '<div class="form-group"><label class="form-label">关键词（每行一个）</label><textarea class="form-input" id="monTaskKeywords" rows="4" style="resize:vertical" placeholder="油罐车选购&#10;危险品运输车&#10;槽罐车厂家"></textarea></div>' +
+        '<div class="form-group"><label class="form-label">品牌名（每行一个）</label><textarea class="form-input" id="monTaskBrands" rows="3" style="resize:vertical" placeholder="同威&#10;湖北随州同威"></textarea></div>' +
+        '<div class="form-group"><label class="form-label">监测平台</label><div style="display:flex;gap:16px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" value="deepseek" checked> DeepSeek (API)</label><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" value="doubao" checked> 豆包 (Playwright)</label></div></div>' +
+        '<div class="form-group"><label class="form-label">监测频率</label><select class="form-input" id="monTaskFreq"><option value="daily">每天</option><option value="hourly">每小时</option><option value="weekly">每周</option></select></div>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #e5e7eb"><button class="btn btn-secondary" onclick="document.getElementById(\'monModal\').remove()">取消</button><button class="btn btn-primary" id="monTaskCreateBtn">创建</button></div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+  document.getElementById('monTaskCreateBtn').onclick = function() { _monCreateTask(); };
+}
+
+function _monCreateTask() {
+  var name = document.getElementById('monTaskName').value.trim();
+  if (!name) { toast('请输入任务名称', 'error'); return; }
+  var keywords = document.getElementById('monTaskKeywords').value.split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
+  var brands = document.getElementById('monTaskBrands').value.split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
+  var platforms = [];
+  document.querySelectorAll('#monModal input[type=checkbox]:checked').forEach(function(cb) { platforms.push(cb.value); });
+  if (!keywords.length) { toast('请至少输入一个关键词', 'error'); return; }
+  if (!brands.length) { toast('请至少输入一个品牌名', 'error'); return; }
+  apiCall('/monitor/tasks', { method: 'POST', body: JSON.stringify({ name: name, keywords: keywords, brands: brands, platforms: platforms, frequency: document.getElementById('monTaskFreq').value }) }).then(function(data) {
+    if (data && data.success) {
+      document.getElementById('monModal').remove();
+      toast('监测任务创建成功', 'success');
+      _monLoadDashboard();
+    } else { toast('创建失败: ' + (data.detail || '未知错误'), 'error'); }
+  });
+}
+
+function _monRunTask(taskId, btn) {
+  var orig = btn.textContent;
+  btn.textContent = '执行中...'; btn.disabled = true;
+  apiCall('/monitor/tasks/' + taskId + '/run', { method: 'POST' }).then(function(data) {
+    btn.textContent = orig; btn.disabled = false;
+    if (data && data.success) {
+      toast('执行完成: 检测' + data.total_checks + '次, 已收录' + data.found_count + '次', 'success');
+      _monLoadDashboard();
+    } else { toast('执行失败: ' + (data.detail || '未知错误'), 'error'); }
+  }).catch(function() { btn.textContent = orig; btn.disabled = false; toast('执行出错', 'error'); });
+}
+
+function _monDeleteTask(taskId) {
+  if (!confirm('确定要删除此监测任务吗？')) return;
+  apiCall('/monitor/tasks/' + taskId, { method: 'DELETE' }).then(function(data) {
+    if (data && data.success) { toast('已删除', 'success'); _monLoadDashboard(); }
+  });
+}
+
+function _monEsc(s) { if (!s) return ''; var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function _monFmtTime(iso) { if (!iso) return '-'; try { var d = new Date(iso); return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch(e) { return iso; } }
 
 function renderSettings(area) {
   area.innerHTML = '<div class="card"><div class="card-title">DeepSeek API 配置</div>' +

@@ -1,14 +1,20 @@
-﻿import os
+import os
 import json
 import shutil
+import asyncio
 import zipfile
+import logging
+import secrets
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Optional
+from concurrent.futures import ThreadPoolExecutor
+
+logger = logging.getLogger("geo_publisher")
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, Response, RedirectResponse
+from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import jwt
@@ -32,13 +38,40 @@ from core.auth import create_user, verify_user, list_users, delete_user
 
 from starlette.middleware.base import BaseHTTPMiddleware
 
-JWT_SECRET = os.getenv("JWT_SECRET", "geo_publisher_secret_key_2026")
+def _load_or_create_jwt_secret() -> str:
+    """从环境变量读取 JWT_SECRET；未设置或过短时生成 64 位十六进制强密钥并写入 .env（保留已有键值）。"""
+    secret = os.getenv("JWT_SECRET", "")
+    if secret and len(secret.encode("utf-8")) >= 32:
+        return secret
+    new_secret = secrets.token_hex(32)  # 64 个十六进制字符 = 32 字节
+    env_path = BASE_DIR / ".env"
+    lines = []
+    if env_path.exists():
+        with open(env_path, "r", encoding="utf-8") as f:
+            lines = f.read().strip().splitlines()
+    new_lines = []
+    found = False
+    for line in lines:
+        if line.startswith("JWT_SECRET="):
+            new_lines.append(f"JWT_SECRET={new_secret}")
+            found = True
+        else:
+            new_lines.append(line)
+    if not found:
+        new_lines.append(f"JWT_SECRET={new_secret}")
+    with open(env_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(new_lines) + "\n")
+    logger.info("JWT_SECRET 未配置或强度不足，已生成强密钥并写入 .env")
+    return new_secret
+
+
+JWT_SECRET = _load_or_create_jwt_secret()
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_HOURS = 72
 
 app = FastAPI(title="GEO Publisher Pro", version="2.0.0")
 
-OPEN_PATHS = ["/auth/login", "/auth/register", "/auth/page", "/favicon.ico", "/static", "/content/", "/monitor/page", "/monitor/platforms", "/monitor/dashboard", "/monitor/tasks", "/monitor/alerts"]
+OPEN_PATHS = ["/auth/login", "/auth/page", "/favicon.ico", "/static"]
 
 
 class NoCacheMiddleware(BaseHTTPMiddleware):
@@ -77,14 +110,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         token = request.cookies.get("token")
         if not token:
-            raise HTTPException(status_code=401, detail="未登录")
+            return JSONResponse(status_code=401, content={"detail": "未登录"})
         try:
             payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
             request.state.user = payload
         except jwt.ExpiredSignatureError:
-            raise HTTPException(status_code=401, detail="登录已过期")
+            return JSONResponse(status_code=401, content={"detail": "登录已过期"})
         except jwt.InvalidTokenError:
-            raise HTTPException(status_code=401, detail="无效凭证")
+            return JSONResponse(status_code=401, content={"detail": "无效凭证"})
 
         return await call_next(request)
 
@@ -144,7 +177,7 @@ def make_token(user: dict) -> str:
         "user_id": user["id"],
         "username": user["username"],
         "role": user["role"],
-        "exp": datetime.utcnow() + timedelta(hours=JWT_EXPIRE_HOURS)
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRE_HOURS)
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
@@ -245,7 +278,16 @@ async def login(req: UserLogin):
 
 
 @app.post("/auth/register")
-async def register(req: UserRegister):
+async def register(req: UserRegister, request: Request):
+    token = request.cookies.get("token")
+    if not token:
+        raise HTTPException(status_code=403, detail="仅管理员可注册新账号")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=403, detail="仅管理员可注册新账号")
+    if payload.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可注册新账号")
     ok, msg = create_user(req.username, req.password, req.display_name, "user")
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
@@ -346,6 +388,9 @@ async def get_contents():
     return {"success": True, "contents": contents}
 
 
+_executor = ThreadPoolExecutor(max_workers=2)
+
+
 @app.post("/content/generate")
 async def generate_content(req: ContentGenerate):
     api_key = get_api_key()
@@ -353,7 +398,8 @@ async def generate_content(req: ContentGenerate):
         raise HTTPException(status_code=400, detail="API Key not configured")
     try:
         generator = PremiumContentGenerator(api_key, req.industry_id)
-        result = generator.generate(keyword=req.keyword, platform=req.platform, content_type=req.content_type)
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(_executor, generator.generate, req.keyword, req.platform, req.content_type)
         if result.get("success"):
             content_id = "content_" + datetime.now().strftime("%Y%m%d_%H%M%S")
             result["content_id"] = content_id
@@ -439,8 +485,9 @@ async def execute_publish(req: PublishExecute):
                 from publishers.baijiahao import BaijiahaoPublisher
                 resolved_body = _resolve_image_placeholders(body, content_data.get("industry", ""))
                 publisher = BaijiahaoPublisher()
-                pub_result = publisher.publish(title=title, content=resolved_body, tags=keywords)
-                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": pub_result.get("status", "published"), "url": pub_result.get("url", ""), "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                pub_result = await asyncio.to_thread(publisher.publish, title=title, content=resolved_body, tags=keywords)
+                status = pub_result.get("status", "failed")
+                record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": status, "url": pub_result.get("url", ""), "message": pub_result.get("message", ""), "error": str(pub_result.get("message", "")) if status != "published" else "", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
             else:
                 record = {"content_id": req.content_id, "platform": platform, "title": title, "industry_id": content_data.get("industry", ""), "status": "pending", "message": f"{platform} publisher not implemented yet", "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
         except Exception as e:
@@ -695,6 +742,15 @@ async def download_export():
     return FileResponse(str(latest), filename=latest.name, media_type="application/zip")
 
 
+def _safe_extract_target(base_dir: Path, relative: str) -> Path:
+    """校验解压目标路径，防止 zip slip 路径穿越。"""
+    target = (base_dir / relative).resolve()
+    base_resolved = base_dir.resolve()
+    if target != base_resolved and base_resolved not in target.parents:
+        raise HTTPException(status_code=400, detail=f"非法的压缩包路径: {relative}")
+    return target
+
+
 @app.post("/data/import_zip")
 async def import_data_zip(request: Request):
     content_type = request.headers.get("content-type", "")
@@ -710,7 +766,7 @@ async def import_data_zip(request: Request):
         with zipfile.ZipFile(str(zip_path), 'r') as zf:
             for name in zf.namelist():
                 if name.startswith("knowledge/"):
-                    target = KNOWLEDGE_DIR / name.replace("knowledge/", "")
+                    target = _safe_extract_target(KNOWLEDGE_DIR, name.replace("knowledge/", "", 1))
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with zf.open(name) as src, open(str(target), 'wb') as dst:
                         dst.write(src.read())
@@ -719,12 +775,12 @@ async def import_data_zip(request: Request):
                     with zf.open(name) as src, open(str(target), 'wb') as dst:
                         dst.write(src.read())
                 elif name.startswith("contents/"):
-                    target = CONTENTS_DIR / name.replace("contents/", "")
+                    target = _safe_extract_target(CONTENTS_DIR, name.replace("contents/", "", 1))
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with zf.open(name) as src, open(str(target), 'wb') as dst:
                         dst.write(src.read())
                 elif name.startswith("records/"):
-                    target = RECORDS_DIR / name.replace("records/", "")
+                    target = _safe_extract_target(RECORDS_DIR, name.replace("records/", "", 1))
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with zf.open(name) as src, open(str(target), 'wb') as dst:
                         dst.write(src.read())
@@ -733,6 +789,9 @@ async def import_data_zip(request: Request):
     except zipfile.BadZipFile:
         shutil.rmtree(str(import_tmp), ignore_errors=True)
         raise HTTPException(status_code=400, detail="Invalid zip file")
+    except HTTPException:
+        shutil.rmtree(str(import_tmp), ignore_errors=True)
+        raise
     except Exception as e:
         shutil.rmtree(str(import_tmp), ignore_errors=True)
         raise HTTPException(status_code=500, detail=f"Import failed: {str(e)}")
@@ -761,6 +820,23 @@ def get_scheduler() -> MonitorTaskScheduler:
     if _monitor_scheduler is None:
         _monitor_scheduler = MonitorTaskScheduler()
     return _monitor_scheduler
+
+
+@app.on_event("startup")
+async def startup_event():
+    """服务启动时启动监测调度器；任何失败只记日志，不影响服务启动。"""
+    try:
+        scheduler = get_scheduler()
+        start_fn = getattr(scheduler, "start", None)
+        if start_fn is None:
+            logger.info("监测调度器暂无 start() 方法，跳过启动")
+            return
+        result = start_fn()
+        if asyncio.iscoroutine(result):
+            await result
+        logger.info("监测调度器已启动")
+    except Exception as e:
+        logger.exception("监测调度器启动失败（已忽略，不影响服务）: %s", e)
 
 
 @app.get("/monitor/page", response_class=HTMLResponse)

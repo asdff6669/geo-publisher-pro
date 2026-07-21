@@ -1,11 +1,26 @@
-﻿import json
+import json
+import logging
 import os
 import shutil
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional
 from datetime import datetime
 
 from config.settings import BASE_DIR, KNOWLEDGE_DIR, TEMPLATES_DIR, BACKUP_DIR
+
+logger = logging.getLogger(__name__)
+
+# 按文件绝对路径分锁，防止多请求并发写同一 JSON 文件导致数据丢失
+_file_locks: Dict[str, threading.Lock] = {}
+_file_locks_guard = threading.Lock()
+
+
+def _get_file_lock(path: str) -> threading.Lock:
+    with _file_locks_guard:
+        if path not in _file_locks:
+            _file_locks[path] = threading.Lock()
+        return _file_locks[path]
 
 
 class KnowledgeBase:
@@ -57,17 +72,20 @@ class KnowledgeBase:
     def _save_json_file(self, filename: str, data):
         filepath = self.base_path / filename
         tmp_path = self.base_path / (filename + ".tmp")
-        try:
-            with open(tmp_path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            if filepath.exists():
-                os.replace(str(filepath), str(filepath) + ".bak")
-            os.replace(str(tmp_path), str(filepath))
-            self._auto_backup(filename)
-        except IOError as e:
-            if tmp_path.exists():
-                tmp_path.unlink()
-            raise RuntimeError(f"Failed to save {filename}: {e}")
+        lock = _get_file_lock(str(filepath.resolve()))
+        with lock:
+            try:
+                with open(tmp_path, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                if filepath.exists():
+                    os.replace(str(filepath), str(filepath) + ".bak")
+                os.replace(str(tmp_path), str(filepath))
+                self._auto_backup(filename)
+            except IOError as e:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+                logger.error("保存 %s 失败: %s", filename, e)
+                raise RuntimeError(f"Failed to save {filename}: {e}")
 
     def _auto_backup(self, filename: str):
         backup_dir = BACKUP_DIR / self.industry_id
@@ -88,23 +106,25 @@ class KnowledgeBase:
     def _restore_from_backup(self, filename: str) -> bool:
         bak_path = self.base_path / (filename + ".bak")
         target = self.base_path / filename
-        if bak_path.exists() and bak_path.stat().st_size > 0:
-            try:
-                shutil.copy2(str(bak_path), str(target))
-                return True
-            except IOError:
-                pass
-        backup_dir = BACKUP_DIR / self.industry_id
-        if backup_dir.exists():
-            backups = sorted(backup_dir.glob(f"{filename}.*"), reverse=True)
-            for bak in backups:
-                if bak.stat().st_size > 0:
-                    try:
-                        shutil.copy2(str(bak), str(target))
-                        return True
-                    except IOError:
-                        continue
-        return False
+        lock = _get_file_lock(str(target.resolve()))
+        with lock:
+            if bak_path.exists() and bak_path.stat().st_size > 0:
+                try:
+                    shutil.copy2(str(bak_path), str(target))
+                    return True
+                except IOError:
+                    pass
+            backup_dir = BACKUP_DIR / self.industry_id
+            if backup_dir.exists():
+                backups = sorted(backup_dir.glob(f"{filename}.*"), reverse=True)
+                for bak in backups:
+                    if bak.stat().st_size > 0:
+                        try:
+                            shutil.copy2(str(bak), str(target))
+                            return True
+                        except IOError:
+                            continue
+            return False
 
     def save_all(self):
         self._save_json_file("products.json", self.products)

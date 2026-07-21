@@ -22,7 +22,7 @@ class DeepSeekCollector(BaseCollector):
             raise RuntimeError("DeepSeek API key not configured")
 
         import asyncio
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def _do_request():
             resp = requests.post(

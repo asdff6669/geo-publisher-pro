@@ -100,15 +100,22 @@ class DoubaoCollector(BaseCollector):
                             return el.innerText.trim();
                         }
                     }
-                    const allText = document.body.innerText;
-                    if (allText.length > 100) return allText.substring(0, 3000);
                     return '';
                 }""")
                 if content and len(content) > 50:
                     break
 
             if not content:
-                content = await page.evaluate("() => document.body.innerText.substring(0, 3000)")
+                # 不再回退抓取整个 body.innerText（导航文案会导致收录误判），
+                # 返回明确的 error 状态交由上层处理
+                logger.warning("[doubao] failed to extract answer content")
+                return {
+                    "content": "",
+                    "latency_ms": 0,
+                    "source": "playwright",
+                    "found": False,
+                    "error": "extract_failed",
+                }
 
             return {
                 "content": content,

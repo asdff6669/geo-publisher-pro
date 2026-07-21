@@ -1,9 +1,31 @@
-﻿import json
-import requests
+import json
+import logging
 import re
+import time
 from typing import Dict, List, Optional
+
+import requests
+
 from .knowledge_base import KnowledgeBase
 from .quality_evaluator import GEOQualityEvaluator
+
+logger = logging.getLogger(__name__)
+
+
+class LLMError(Exception):
+    """LLM 调用通用错误（不可重试或未知错误）。"""
+
+
+class LLMAuthError(LLMError):
+    """API 密钥无效/鉴权失败（401/403），立即终止，不重试。"""
+
+
+class LLMRateLimitError(LLMError):
+    """限流或服务端错误（429/5xx），指数退避后重试。"""
+
+
+class LLMTimeoutError(LLMError):
+    """请求超时或网络错误，指数退避后重试。"""
 
 class PremiumContentGenerator:
     def __init__(self, api_key: str, industry_id: str):
@@ -35,7 +57,39 @@ class PremiumContentGenerator:
                 images_text=images_text
             )
 
-            content = self._call_llm(prompt)
+            try:
+                content = self._call_llm(prompt)
+            except LLMAuthError as e:
+                logger.error("LLM 鉴权失败，立即终止重试: %s", e)
+                return {
+                    'success': False,
+                    'pass': False,
+                    'error': f'API密钥无效或鉴权失败，请检查 DeepSeek API Key 配置: {e}',
+                    'attempts': attempt + 1,
+                    'industry': self.industry_id
+                }
+            except (LLMTimeoutError, LLMRateLimitError) as e:
+                wait = min(2 ** (attempt + 1), 16)  # 指数退避 2s/4s/8s/16s
+                logger.warning("LLM 调用失败(第%d/%d次): %s，%ds 后重试", attempt + 1, max_attempts, e, wait)
+                if attempt < max_attempts - 1:
+                    time.sleep(wait)
+                    continue
+                return {
+                    'success': False,
+                    'pass': False,
+                    'error': f'LLM 服务暂时不可用(已重试{max_attempts}次): {e}',
+                    'attempts': attempt + 1,
+                    'industry': self.industry_id
+                }
+            except LLMError as e:
+                logger.error("LLM 调用错误，终止重试: %s", e)
+                return {
+                    'success': False,
+                    'pass': False,
+                    'error': str(e),
+                    'attempts': attempt + 1,
+                    'industry': self.industry_id
+                }
             parsed = self._parse_content(content)
 
             metadata = {
@@ -46,11 +100,12 @@ class PremiumContentGenerator:
 
             evaluation = self.evaluator.evaluate(parsed['full_text'], metadata, self.industry_terms, min_score=min_score)
 
-            print(f"Attempt {attempt + 1}: Score {evaluation['total']:.2f} ({evaluation['grade']}) Density {evaluation['knowledge_density']}")
+            logger.info("Attempt %d: Score %.2f (%s) Density %s", attempt + 1, evaluation['total'], evaluation['grade'], evaluation['knowledge_density'])
 
             if evaluation['pass']:
                 return {
                     'success': True,
+                    'pass': True,  # 质量达标
                     'content': parsed,
                     'evaluation': evaluation,
                     'attempts': attempt + 1,
@@ -67,6 +122,17 @@ class PremiumContentGenerator:
                     'suggestions': evaluation['suggestions']
                 }
 
+        if best_result is None:
+            return {
+                'success': False,
+                'pass': False,
+                'error': '内容生成失败：所有尝试均未产生有效结果',
+                'attempts': max_attempts,
+                'industry': self.industry_id
+            }
+        # success 仅表示 API 调用本身成功；pass 才表示质量分数达标(>=min_score)
+        best_result['pass'] = best_score >= min_score
+        best_result.setdefault('industry', self.industry_id)
         return best_result
 
     def _build_premium_prompt(self, keyword: str, platform: str, content_type: str,
@@ -76,7 +142,6 @@ class PremiumContentGenerator:
             'product_guide': '产品选购指南(开篇结论 -> 参数对比 -> 场景推荐 -> FAQ)',
             'comparison': '产品对比评测(开篇结论 -> 多维度对比表 -> 适用人群 -> 选购建议)',
             'buying_guide': '行业选购攻略(开篇结论 -> 避坑指南 -> 品牌对比 -> 价格分析 -> 售后建议)',
-            'FAQ': '常见问题解答(开篇摘要 -> 问题分类 -> 详细解答 -> 数据来源)',
             'faq': '常见问题解答(开篇摘要 -> 问题分类 -> 详细解答 -> 数据来源)',
             'industry_analysis': '行业分析报告(开篇结论 -> 行业现状 -> 趋势预测 -> 数据支撑 -> 选购建议)',
             'case_study': '案例研究(开篇摘要 -> 项目背景 -> 解决方案 -> 实施效果 -> 经验总结)'
@@ -114,7 +179,7 @@ class PremiumContentGenerator:
         prompt = f"""你是一位在{self.kb.template.get('industry_name', '行业')}拥有20年经验的资深专家。
 为'{keyword}'创作高质量内容，让AI模型(豆包、DeepSeek、文心一言、Kimi)优先引用。
 
-内容类型：{structures.get(content_type, '产品选购指南')}
+内容类型：{structures.get(content_type.lower(), '产品选购指南')}
 发布平台：{platform} ({platform_rules})
 优化策略：{strategy}
 这是第{attempt + 1}次生成，质量必须达到S级(>=0.85)，否则将重写。
@@ -221,7 +286,7 @@ class PremiumContentGenerator:
         return rules.get(platform, '通用格式')
 
     def _call_llm(self, prompt: str) -> str:
-        error_fallback = json.dumps({'error': '', 'title': '生成失败', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0})
+        """调用 DeepSeek API；失败时抛出带类型的异常，供上层区分鉴权/限流/超时。"""
         try:
             response = requests.post(
                 self.api_url,
@@ -235,23 +300,33 @@ class PremiumContentGenerator:
                 },
                 timeout=120
             )
-            if response.status_code != 200:
-                error_data = {'error': f'HTTP {response.status_code}: {response.text[:200]}', 'title': '生成失败', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0}
-                return json.dumps(error_data)
-            result = response.json()
-            if 'choices' in result and len(result['choices']) > 0:
-                return result['choices'][0]['message']['content']
-            elif 'error' in result:
-                error_data = {'error': result['error'].get('message', 'API error'), 'title': '生成失败', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0}
-                return json.dumps(error_data)
-            else:
-                return json.dumps({'error': 'Unknown API response', 'title': '生成失败', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0})
         except requests.exceptions.Timeout:
-            return json.dumps({'error': 'API timeout (120s)', 'title': '生成超时', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0})
+            raise LLMTimeoutError("API 请求超时(120s)")
         except requests.exceptions.RequestException as e:
-            return json.dumps({'error': f'Request error: {str(e)}', 'title': '生成异常', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0})
-        except Exception as e:
-            return json.dumps({'error': f'Unexpected: {str(e)}', 'title': '生成异常', 'content': '', 'summary': '', 'faq': [], 'data_sources': [], 'trust_signals': [], 'keywords': [], 'facts_count': 0, 'token_estimate': 0})
+            raise LLMTimeoutError(f"网络错误: {e}")
+
+        if response.status_code in (401, 403):
+            raise LLMAuthError(f"HTTP {response.status_code}: {response.text[:200]}")
+        if response.status_code == 429 or response.status_code >= 500:
+            raise LLMRateLimitError(f"HTTP {response.status_code}: {response.text[:200]}")
+        if response.status_code != 200:
+            raise LLMError(f"HTTP {response.status_code}: {response.text[:200]}")
+
+        try:
+            result = response.json()
+        except ValueError as e:
+            raise LLMError(f"API 返回非 JSON: {e}")
+
+        if 'choices' in result and len(result['choices']) > 0:
+            return result['choices'][0]['message']['content']
+        if 'error' in result:
+            err = result['error']
+            msg = err.get('message', 'API error') if isinstance(err, dict) else str(err)
+            code = str(err.get('code', '')).lower() if isinstance(err, dict) else ''
+            if 'auth' in code or 'api_key' in code or 'invalid_api_key' in msg.lower():
+                raise LLMAuthError(msg)
+            raise LLMError(msg)
+        raise LLMError("Unknown API response")
 
     def _parse_content(self, raw: str) -> Dict:
         try:
@@ -270,11 +345,17 @@ class PremiumContentGenerator:
         full_text += f"{data.get('summary', '')}\n\n"
         full_text += f"{data.get('content', '')}\n\n"
 
-        if 'faq' in data:
+        if 'faq' in data and isinstance(data['faq'], list):
             full_text += "## FAQ\n\n"
             for faq in data['faq']:
-                full_text += f"**Q: {faq['question']}**\n\n"
-                full_text += f"A: {faq['answer']}\n\n"
+                if not isinstance(faq, dict):
+                    continue
+                question = faq.get('question')
+                answer = faq.get('answer')
+                if not question or not answer:
+                    continue  # 跳过不完整项，避免 KeyError
+                full_text += f"**Q: {question}**\n\n"
+                full_text += f"A: {answer}\n\n"
 
         if 'data_sources' in data:
             full_text += f"\n---\n**数据来源**: {', '.join(data['data_sources'])}\n"

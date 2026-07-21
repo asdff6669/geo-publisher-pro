@@ -1,4 +1,4 @@
-﻿from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright
 import json
 import time
 import re
@@ -7,9 +7,27 @@ import os
 import requests as http_requests
 from pathlib import Path
 from typing import Dict, List, Optional
-from config.settings import COOKIES_DIR, DATA_DIR
+from config.settings import COOKIES_DIR, DATA_DIR, RECORDS_DIR
 
 UPLOADS_DIR = DATA_DIR / "uploads"
+
+# ===== 百家号页面选择器（百家号改版时集中在此维护）=====
+SEL_TITLE_INPUT = 'input[placeholder*="标题"]'
+SEL_EDITOR = '.editor-content, [contenteditable="true"]'
+SEL_PUBLISH_BUTTON = 'button:has-text("发布")'
+SEL_DRAFT_BUTTON = 'button:has-text("保存草稿"), button:has-text("存草稿")'
+SEL_TAG_INPUT = 'input[placeholder*="标签"]'
+SEL_FILE_INPUT = 'input[type="file"]'
+SEL_CONFIRM_BUTTON = 'button:has-text("确认"), button:has-text("确定"), button:has-text("插入")'
+SEL_IMAGE_BUTTON = '.editor-toolbar button[title*="图片"], .editor-toolbar button[title*="image"]'
+SEL_IMAGE_CAPTION = '.img-caption input, input[placeholder*="图片说明"], input[placeholder*="说明"]'
+SEL_COVER_ENTRY = 'text=设置封面, text=添加封面, .cover-setting, [class*="cover"]'
+SEL_COVER_UPLOAD = 'text=上传封面, text=本地上传'
+# 发布成功信号：成功提示 toast（百家号发布成功通常出现“发布成功/提交成功/审核”字样）
+SEL_SUCCESS_TOAST = 'text=发布成功, text=提交成功, text=审核, .publish-success, [class*="success"]'
+# 登录态判定
+SEL_LOGIN_INPUTS = 'input[placeholder*="手机"], input[placeholder*="密码"]'
+SEL_LOGIN_CONTAINER = '.login-container, .passport-container, .login-body'
 
 
 def parse_markdown_images(content: str) -> List[Dict]:
@@ -85,32 +103,83 @@ class BaijiahaoPublisher:
         self.publish_url = "https://baijiahao.baidu.com/builder/article/edit"
         self.login_url = "https://baijiahao.baidu.com/"
         self.headless = headless
+        self.user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        self.browser_args = [
+            "--disable-blink-features=AutomationControlled",
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-web-security",
+            "--disable-features=IsolateOrigins,site-per-process",
+        ]
+        self.anti_detect_script = """
+            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            window.chrome = { runtime: {} };
+            Object.defineProperty(navigator, 'languages', { get: () => ['zh-CN', 'zh', 'en'] });
+            Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
+        """
 
-    def publish(self, title: str, content: str, tags: List[str], images: List[str] = None, auto_publish: bool = False) -> Dict:
+    def publish(self, title: str, content: str, tags: List[str], images: List[str] = None, auto_publish: bool = True) -> Dict:
         image_map = self._build_image_map(content)
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=self.headless)
-            context = browser.new_context(viewport={'width': 1920, 'height': 1080})
+            browser = p.chromium.launch(
+                headless=self.headless,
+                args=self.browser_args
+            )
+            context = browser.new_context(
+                viewport={'width': 1920, 'height': 1080},
+                locale="zh-CN",
+                timezone_id="Asia/Shanghai",
+                user_agent=self.user_agent
+            )
+            context.add_init_script(self.anti_detect_script)
 
+            expired_count = 0
             if self.cookies_file.exists():
                 with open(self.cookies_file, 'r', encoding='utf-8') as f:
                     cookies = json.load(f)
-                    context.add_cookies(cookies)
+                    now_ts = time.time()
+                    valid_cookies = []
+                    for c in cookies:
+                        if not c.get("name") or not c.get("value") or c["value"] == "undefined":
+                            continue
+                        expires = c.get("expires", -1)
+                        if expires and expires > 0 and expires < now_ts:
+                            expired_count += 1
+                            continue
+                        valid_cookies.append(c)
+                    if valid_cookies:
+                        context.add_cookies(valid_cookies)
+                    if expired_count:
+                        print(f"警告: {expired_count} 条已过期的百家号 Cookie 已被剔除，登录态可能失效，建议重新登录。")
 
             page = context.new_page()
-            page.goto(self.publish_url)
-            page.wait_for_load_state('networkidle')
+            page.goto(self.publish_url, timeout=30000)
+            page.wait_for_load_state('networkidle', timeout=30000)
 
-            if "login" in page.url or page.locator('input[placeholder*="手机"]').count() > 0:
-                if self.headless and not auto_publish:
+            cookie_hint = f"（检测到 {expired_count} 条 Cookie 已过期，登录态可能失效）" if expired_count else ""
+            needs_login = self._check_login_required(page)
+            if needs_login:
+                if self.headless:
                     browser.close()
-                    return {'status': 'login_required', 'message': 'Cookies expired, manual login needed. Run with headless=False first.'}
+                    return {'status': 'login_required', 'message': f'百家号Cookies已过期{cookie_hint}，需要重新登录。请运行 login_baijiahao.py 或以 headless=False 模式启动手动登录。'}
                 print("需要登录百家号")
                 self._manual_login(page, context)
+                page.goto(self.publish_url, timeout=30000)
+                page.wait_for_load_state('networkidle', timeout=30000)
+                if self._check_login_required(page):
+                    browser.close()
+                    return {'status': 'login_required', 'message': '登录后仍无法进入编辑页面，请检查账号状态。'}
+
+            title_input = page.locator(SEL_TITLE_INPUT).first
+            try:
+                title_input.wait_for(state='visible', timeout=10000)
+            except Exception:
+                browser.close()
+                return {'status': 'failed', 'message': '编辑页面加载失败，找不到标题输入框。可能页面结构已变更或网络异常。'}
 
             print("填写标题...")
-            title_input = page.locator('input[placeholder*="标题"]').first
             title_input.fill(title[:30])
             time.sleep(0.5)
 
@@ -128,43 +197,10 @@ class BaijiahaoPublisher:
 
             if auto_publish:
                 print("自动发布中...")
-                publish_btn = page.locator('text=发布').first
-                if publish_btn.count() > 0:
-                    publish_btn.click()
-                    time.sleep(3)
-                result = {
-                    'platform': 'baijiahao',
-                    'title': title,
-                    'status': 'published',
-                    'url': page.url,
-                    'time': time.strftime('%Y-%m-%d %H:%M:%S')
-                }
+                result = self._do_publish(page, title)
             else:
-                print("预览中...")
-                preview_btn = page.locator('text=预览').first
-                if preview_btn.count() > 0:
-                    preview_btn.click()
-                    time.sleep(2)
-
-                confirm = input("确认发布？(y/n/save): ")
-                if confirm.lower() == 'y':
-                    publish_btn = page.locator('text=发布').first
-                    publish_btn.click()
-                    time.sleep(3)
-                    result = {
-                        'platform': 'baijiahao',
-                        'title': title,
-                        'status': 'published',
-                        'url': page.url,
-                        'time': time.strftime('%Y-%m-%d %H:%M:%S')
-                    }
-                elif confirm.lower() == 'save':
-                    draft_btn = page.locator('text=保存草稿').first
-                    draft_btn.click()
-                    time.sleep(2)
-                    result = {'status': 'draft', 'title': title}
-                else:
-                    result = {'status': 'cancelled'}
+                print("auto_publish=False，仅保存草稿...")
+                result = self._save_draft(page, title)
 
             cookies = context.cookies()
             self.cookies_file.parent.mkdir(parents=True, exist_ok=True)
@@ -173,6 +209,107 @@ class BaijiahaoPublisher:
 
             browser.close()
             return result
+
+    def _do_publish(self, page, title: str) -> Dict:
+        """点击发布并用显式等待验证结果：成功提示 toast 或跳转离开编辑页。"""
+        result = {
+            'platform': 'baijiahao',
+            'title': title,
+            'status': 'failed',
+            'url': page.url,
+            'time': time.strftime('%Y-%m-%d %H:%M:%S')
+        }
+        try:
+            publish_btn = page.locator(SEL_PUBLISH_BUTTON).first
+            publish_btn.wait_for(state='visible', timeout=5000)
+            before_url = page.url
+            publish_btn.click()
+
+            # 等待成功提示 toast（百家号发布成功通常出现“发布成功/提交成功/审核”提示）
+            try:
+                page.wait_for_selector(SEL_SUCCESS_TOAST, timeout=20000)
+                result['status'] = 'published'
+                result['url'] = page.url
+                result['message'] = '发布成功（检测到成功提示）。'
+                return result
+            except Exception:
+                pass
+
+            # 备用判定：页面跳转离开编辑页
+            try:
+                page.wait_for_url(lambda url: url != before_url and 'edit' not in url, timeout=10000)
+                result['status'] = 'published'
+                result['url'] = page.url
+                result['message'] = '发布成功（页面已跳转）。'
+                return result
+            except Exception:
+                pass
+
+            # 未检测到成功信号：尝试保存草稿兜底
+            if self._try_save_draft(page):
+                result['status'] = 'draft'
+                result['url'] = page.url
+                result['message'] = '未检测到发布成功信号，内容已尝试保存为草稿，请人工确认。'
+                return result
+
+            result['message'] = '发布结果未知：未检测到成功提示或页面跳转，草稿保存也失败。'
+        except Exception as e:
+            print(f"发布按钮操作失败: {e}，尝试保存草稿...")
+            if self._try_save_draft(page):
+                result['status'] = 'draft'
+                result['url'] = page.url
+                result['message'] = f'发布按钮操作失败: {str(e)}，内容已保存为草稿。'
+                return result
+            result['message'] = f'发布失败: {str(e)}'
+
+        result['url'] = page.url
+        shot = self._save_debug_screenshot(page, title)
+        if shot:
+            result['screenshot'] = shot
+        return result
+
+    def _save_draft(self, page, title: str) -> Dict:
+        """auto_publish=False 时仅保存草稿，不点击发布。"""
+        result = {
+            'platform': 'baijiahao',
+            'title': title,
+            'status': 'failed',
+            'url': page.url,
+            'time': time.strftime('%Y-%m-%d %H:%M:%S')
+        }
+        if self._try_save_draft(page):
+            result['status'] = 'draft'
+            result['url'] = page.url
+            result['message'] = 'auto_publish=False，内容已保存为草稿。'
+        else:
+            result['message'] = '草稿保存失败：未找到可用的草稿按钮。'
+            shot = self._save_debug_screenshot(page, title)
+            if shot:
+                result['screenshot'] = shot
+        return result
+
+    def _try_save_draft(self, page) -> bool:
+        try:
+            draft_btn = page.locator(SEL_DRAFT_BUTTON).first
+            if draft_btn.count() > 0:
+                draft_btn.click()
+                page.wait_for_load_state('networkidle', timeout=10000)
+                return True
+        except Exception as e:
+            print(f"保存草稿失败: {e}")
+        return False
+
+    def _save_debug_screenshot(self, page, title: str) -> Optional[str]:
+        try:
+            RECORDS_DIR.mkdir(parents=True, exist_ok=True)
+            safe_title = re.sub(r'[\\/:*?"<>|]', '_', title)[:20]
+            shot_path = RECORDS_DIR / f"baijiahao_fail_{safe_title}_{int(time.time())}.png"
+            page.screenshot(path=str(shot_path), full_page=True)
+            print(f"已保存排查截图: {shot_path}")
+            return str(shot_path)
+        except Exception as e:
+            print(f"截图保存失败: {e}")
+            return None
 
     def _build_image_map(self, content: str) -> Dict[str, str]:
         parsed = parse_markdown_images(content)
@@ -189,7 +326,7 @@ class BaijiahaoPublisher:
         return image_map
 
     def _fill_content_with_images(self, page, content: str, image_map: Dict[str, str]):
-        editor = page.locator('.editor-content, [contenteditable="true"]').first
+        editor = page.locator(SEL_EDITOR).first
         editor.click()
 
         parts = re.split(r'(!\[[^\]]*\]\([^)]+\))', content)
@@ -236,7 +373,7 @@ class BaijiahaoPublisher:
 
     def _insert_image_inline(self, page, image_path: str, alt_text: str = ""):
         try:
-            img_btn = page.locator('.editor-toolbar button[title*="图片"], .editor-toolbar button[title*="image"]').first
+            img_btn = page.locator(SEL_IMAGE_BUTTON).first
             if img_btn.count() == 0:
                 img_btn = page.locator('button:has-text("图片")').first
             if img_btn.count() == 0:
@@ -245,28 +382,29 @@ class BaijiahaoPublisher:
                 return
 
             img_btn.click()
-            time.sleep(1)
+            try:
+                page.wait_for_selector(SEL_FILE_INPUT, state='attached', timeout=5000)
+            except Exception:
+                pass
 
             local_tab = page.locator('text=本地上传, tab:has-text("本地")').first
             if local_tab.count() > 0:
                 local_tab.click()
                 time.sleep(0.5)
 
-            file_input = page.locator('input[type="file"]').first
+            file_input = page.locator(SEL_FILE_INPUT).first
             if file_input.count() > 0:
                 file_input.set_input_files(image_path)
-                time.sleep(3)
-
                 page.wait_for_load_state('networkidle', timeout=15000)
             else:
                 self._direct_file_upload(page, image_path)
 
-            caption_input = page.locator('.img-caption input, input[placeholder*="图片说明"], input[placeholder*="说明"]').first
+            caption_input = page.locator(SEL_IMAGE_CAPTION).first
             if caption_input.count() > 0 and alt_text:
                 caption_input.fill(alt_text[:50])
                 time.sleep(0.3)
 
-            confirm_btn = page.locator('button:has-text("确认"), button:has-text("确定"), button:has-text("插入")').first
+            confirm_btn = page.locator(SEL_CONFIRM_BUTTON).first
             if confirm_btn.count() > 0:
                 confirm_btn.click()
                 time.sleep(1)
@@ -280,12 +418,15 @@ class BaijiahaoPublisher:
                 print(f"备用上传也失败: {e2}")
 
     def _direct_file_upload(self, page, image_path: str):
-        file_inputs = page.locator('input[type="file"]')
+        file_inputs = page.locator(SEL_FILE_INPUT)
         for i in range(file_inputs.count()):
             fi = file_inputs.nth(i)
             try:
                 fi.set_input_files(image_path)
-                time.sleep(3)
+                try:
+                    page.wait_for_load_state('networkidle', timeout=15000)
+                except Exception:
+                    pass
                 return
             except Exception:
                 continue
@@ -293,22 +434,21 @@ class BaijiahaoPublisher:
 
     def _upload_cover_image(self, page, image_path: str):
         try:
-            cover_btn = page.locator('text=设置封面, text=添加封面, .cover-setting, [class*="cover"]').first
+            cover_btn = page.locator(SEL_COVER_ENTRY).first
             if cover_btn.count() > 0:
                 cover_btn.click()
                 time.sleep(1)
 
-            upload_btn = page.locator('text=上传封面, text=本地上传').first
+            upload_btn = page.locator(SEL_COVER_UPLOAD).first
             if upload_btn.count() > 0:
                 upload_btn.click()
                 time.sleep(0.5)
 
-            file_input = page.locator('input[type="file"]').first
+            file_input = page.locator(SEL_FILE_INPUT).first
             file_input.set_input_files(image_path)
-            time.sleep(3)
             page.wait_for_load_state('networkidle', timeout=15000)
 
-            confirm_btn = page.locator('button:has-text("确认"), button:has-text("确定")').first
+            confirm_btn = page.locator(SEL_CONFIRM_BUTTON).first
             if confirm_btn.count() > 0:
                 confirm_btn.click()
                 time.sleep(1)
@@ -316,6 +456,22 @@ class BaijiahaoPublisher:
             print("封面图设置成功")
         except Exception as e:
             print(f"封面图设置失败: {e}")
+
+    def _check_login_required(self, page) -> bool:
+        current_url = page.url
+        if "login" in current_url:
+            return True
+        if "passport" in current_url:
+            return True
+        if "register" in current_url:
+            return True
+        if page.locator(SEL_LOGIN_INPUTS).count() > 0:
+            return True
+        if page.locator(SEL_LOGIN_CONTAINER).count() > 0:
+            return True
+        if page.locator(SEL_TITLE_INPUT).count() == 0 and not current_url.endswith("/edit"):
+            return True
+        return False
 
     def _manual_login(self, page, context):
         print("请在浏览器中完成登录...")
@@ -328,7 +484,7 @@ class BaijiahaoPublisher:
         print("Cookies已保存")
 
     def _add_tags(self, page, tags: List[str]):
-        tag_input = page.locator('input[placeholder*="标签"]').first
+        tag_input = page.locator(SEL_TAG_INPUT).first
         for tag in tags:
             tag_input.fill(tag)
             page.keyboard.press('Enter')

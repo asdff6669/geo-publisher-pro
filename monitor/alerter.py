@@ -12,6 +12,16 @@ class Alerter:
         alerts = []
         conn = get_monitor_db()
         try:
+            task_row = conn.execute(
+                "SELECT name, brands FROM monitor_tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+            task_name = task_row["name"] if task_row else task_id
+            try:
+                brands = json.loads(task_row["brands"]) if task_row and task_row["brands"] else []
+            except (ValueError, TypeError):
+                brands = []
+            brand_str = "、".join(brands) if brands else "未指定品牌"
+
             today = datetime.now().strftime("%Y-%m-%d")
             today_stats = conn.execute(
                 "SELECT platform, SUM(found_keywords) as found FROM monitor_daily_stats WHERE task_id = ? AND date = ? GROUP BY platform",
@@ -36,15 +46,24 @@ class Alerter:
                     avg_past = sum(past_days) / len(past_days)
                     if avg_past > 0 and today_found < avg_past * 0.5:
                         drop_pct = round((1 - today_found / avg_past) * 100, 1)
-                        message = f"平台 {platform} 品牌收录量今日({today_found})较近3日均值({avg_past:.0f})下降{drop_pct}%"
+                        message = (
+                            f"[{task_name}] 平台 {platform} 品牌({brand_str})收录量"
+                            f"今日({today_found})较近3日均值({avg_past:.0f})下降{drop_pct}%"
+                        )
                         self._save_alert(task_id, "collection_drop", message, {
+                            "task_name": task_name,
+                            "brands": brands,
                             "platform": platform,
                             "today_found": today_found,
                             "avg_past_3d": round(avg_past, 1),
                             "drop_pct": drop_pct,
                         })
                         alerts.append(message)
-                        logger.warning(f"Alert: {message}")
+                        logger.warning(
+                            f"Alert: task={task_name} ({task_id}) platform={platform} "
+                            f"brands={brand_str} today_found={today_found} "
+                            f"avg_past_3d={avg_past:.1f} drop={drop_pct}%"
+                        )
 
             return alerts
         finally:
