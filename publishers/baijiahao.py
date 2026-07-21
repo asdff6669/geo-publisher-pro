@@ -12,14 +12,18 @@ from config.settings import COOKIES_DIR, DATA_DIR, RECORDS_DIR
 UPLOADS_DIR = DATA_DIR / "uploads"
 
 # ===== 百家号页面选择器（百家号改版时集中在此维护）=====
-SEL_TITLE_INPUT = 'input[placeholder*="标题"]'
-SEL_EDITOR = '.editor-content, [contenteditable="true"]'
-SEL_PUBLISH_BUTTON = 'button:has-text("发布")'
-SEL_DRAFT_BUTTON = 'button:has-text("保存草稿"), button:has-text("存草稿")'
-SEL_TAG_INPUT = 'input[placeholder*="标签"]'
+# --- 2025 新版编辑器（/builder/rc/edit?type=news）实测确认 ---
+# 标题：Lexical 富文本框（contenteditable div），外层 .input-box 带 data-testid="news-title-input"
+SEL_TITLE_INPUT = '.input-box[data-testid="news-title-input"] [contenteditable="true"]'
+# 正文：UEditor，真实编辑区在 iframe#ueditor_0 内的 body（contenteditable=true, class="view news-editor-pc"）
+SEL_EDITOR_IFRAME = 'iframe#ueditor_0'
+SEL_EDITOR_BODY = 'body'
+SEL_PUBLISH_BUTTON = 'button.cheetah-btn-primary:has-text("发布")'
+SEL_DRAFT_BUTTON = 'button:has-text("存草稿")'
+SEL_TAG_INPUT = 'input[placeholder*="标签"]'  # 新版编辑页暂未发现标签输入框，_add_tags 已做容错跳过
 SEL_FILE_INPUT = 'input[type="file"]'
 SEL_CONFIRM_BUTTON = 'button:has-text("确认"), button:has-text("确定"), button:has-text("插入")'
-SEL_IMAGE_BUTTON = '.editor-toolbar button[title*="图片"], .editor-toolbar button[title*="image"]'
+SEL_IMAGE_BUTTON = '.edui-editor .edui-for-insertimage, [data-function="图片"], .editor-toolbar button[title*="图片"], button:has-text("图片")'
 SEL_IMAGE_CAPTION = '.img-caption input, input[placeholder*="图片说明"], input[placeholder*="说明"]'
 SEL_COVER_ENTRY = 'text=设置封面, text=添加封面, .cover-setting, [class*="cover"]'
 SEL_COVER_UPLOAD = 'text=上传封面, text=本地上传'
@@ -100,7 +104,7 @@ def download_and_compress_image(source: str, max_size_mb: float = 2.0) -> Option
 class BaijiahaoPublisher:
     def __init__(self, headless: bool = True):
         self.cookies_file = COOKIES_DIR / "baijiahao.json"
-        self.publish_url = "https://baijiahao.baidu.com/builder/article/edit"
+        self.publish_url = "https://baijiahao.baidu.com/builder/rc/edit?type=news"
         self.login_url = "https://baijiahao.baidu.com/"
         self.headless = headless
         self.user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -155,8 +159,17 @@ class BaijiahaoPublisher:
                         print(f"警告: {expired_count} 条已过期的百家号 Cookie 已被剔除，登录态可能失效，建议重新登录。")
 
             page = context.new_page()
-            page.goto(self.publish_url, timeout=30000)
-            page.wait_for_load_state('networkidle', timeout=30000)
+            # 新版编辑器加载较慢：放宽 goto 超时、仅等 DOM 就绪，后续靠显式等待把关
+            try:
+                page.goto(self.publish_url, timeout=60000, wait_until='domcontentloaded')
+            except Exception as e:
+                print(f"goto 编辑页未完全加载（{e}），继续尝试显式等待编辑器...")
+            # 新版编辑器为重型 SPA，networkidle 可能长时间不达成；超时不视为失败
+            try:
+                page.wait_for_load_state('networkidle', timeout=30000)
+            except Exception:
+                print("networkidle 等待超时，继续以显式等待方式加载编辑器...")
+            time.sleep(5)
 
             cookie_hint = f"（检测到 {expired_count} 条 Cookie 已过期，登录态可能失效）" if expired_count else ""
             needs_login = self._check_login_required(page)
@@ -166,21 +179,33 @@ class BaijiahaoPublisher:
                     return {'status': 'login_required', 'message': f'百家号Cookies已过期{cookie_hint}，需要重新登录。请运行 login_baijiahao.py 或以 headless=False 模式启动手动登录。'}
                 print("需要登录百家号")
                 self._manual_login(page, context)
-                page.goto(self.publish_url, timeout=30000)
-                page.wait_for_load_state('networkidle', timeout=30000)
+                try:
+                    page.goto(self.publish_url, timeout=60000, wait_until='domcontentloaded')
+                except Exception:
+                    pass
+                try:
+                    page.wait_for_load_state('networkidle', timeout=30000)
+                except Exception:
+                    pass
+                time.sleep(5)
                 if self._check_login_required(page):
                     browser.close()
                     return {'status': 'login_required', 'message': '登录后仍无法进入编辑页面，请检查账号状态。'}
 
             title_input = page.locator(SEL_TITLE_INPUT).first
             try:
-                title_input.wait_for(state='visible', timeout=10000)
+                title_input.wait_for(state='visible', timeout=15000)
             except Exception:
                 browser.close()
                 return {'status': 'failed', 'message': '编辑页面加载失败，找不到标题输入框。可能页面结构已变更或网络异常。'}
 
             print("填写标题...")
-            title_input.fill(title[:30])
+            # 新版标题为 Lexical contenteditable div：click 聚焦后逐字输入（fill 不可靠），上限 64 字
+            title_input.click()
+            time.sleep(0.3)
+            page.keyboard.press('Control+A')
+            page.keyboard.press('Delete')
+            title_input.press_sequentially(title[:64], delay=15)
             time.sleep(0.5)
 
             print("填写正文（含图片上传）...")
@@ -224,6 +249,21 @@ class BaijiahaoPublisher:
             publish_btn.wait_for(state='visible', timeout=5000)
             before_url = page.url
             publish_btn.click()
+            time.sleep(2)
+
+            # 新版编辑器点击“发布”后可能弹出发布确认/声明弹窗，尝试点击其中最终的确认/发布按钮
+            # （弹窗按钮在 DOM 中位于页头按钮之后，故排除 .first 的页头按钮）
+            try:
+                dialog_confirm = page.locator(
+                    '.cheetah-modal button:has-text("确认"), .cheetah-modal button:has-text("确定"), '
+                    '.cheetah-modal button:has-text("发布"), .cheetah-dialog button:has-text("发布"), '
+                    '[class*="modal"] button.cheetah-btn-primary, [class*="dialog"] button.cheetah-btn-primary'
+                )
+                if dialog_confirm.count() > 0 and dialog_confirm.first.is_visible():
+                    dialog_confirm.first.click()
+                    time.sleep(2)
+            except Exception as e:
+                print(f"发布确认弹窗处理跳过: {e}")
 
             # 等待成功提示 toast（百家号发布成功通常出现“发布成功/提交成功/审核”提示）
             try:
@@ -235,7 +275,8 @@ class BaijiahaoPublisher:
             except Exception:
                 pass
 
-            # 备用判定：页面跳转离开编辑页
+            # 备用判定：页面跳转离开编辑页（新版成功通常跳转到内容管理页，URL 不再含 /edit）
+            # 注：无法离线确认新版成功后的具体落地 URL，保留“URL 离开编辑页”判定
             try:
                 page.wait_for_url(lambda url: url != before_url and 'edit' not in url, timeout=10000)
                 result['status'] = 'published'
@@ -326,8 +367,11 @@ class BaijiahaoPublisher:
         return image_map
 
     def _fill_content_with_images(self, page, content: str, image_map: Dict[str, str]):
-        editor = page.locator(SEL_EDITOR).first
+        # 新版正文为 UEditor，编辑区在 iframe#ueditor_0 内的 body（contenteditable）
+        editor = page.frame_locator(SEL_EDITOR_IFRAME).locator(SEL_EDITOR_BODY).first
+        editor.wait_for(state='visible', timeout=15000)
         editor.click()
+        time.sleep(0.3)
 
         parts = re.split(r'(!\[[^\]]*\]\([^)]+\))', content)
         for part in parts:
@@ -340,8 +384,10 @@ class BaijiahaoPublisher:
                 url = img_match.group(2)
                 if url in image_map:
                     self._insert_image_inline(page, image_map[url], alt_text)
+                    # 图片插入后焦点回到正文 iframe 末尾
+                    editor.click()
                 else:
-                    editor.type(alt_text)
+                    editor.press_sequentially(alt_text, delay=10)
                 time.sleep(0.5)
             else:
                 paragraphs = part.split('\n\n')
@@ -351,23 +397,23 @@ class BaijiahaoPublisher:
                         continue
                     if para.startswith('# '):
                         page.keyboard.press('Control+Alt+1')
-                        editor.type(para[2:])
+                        editor.press_sequentially(para[2:], delay=10)
                     elif para.startswith('## '):
                         page.keyboard.press('Control+Alt+2')
-                        editor.type(para[3:])
+                        editor.press_sequentially(para[3:], delay=10)
                     elif para.startswith('### '):
                         page.keyboard.press('Control+Alt+3')
-                        editor.type(para[4:])
+                        editor.press_sequentially(para[4:], delay=10)
                     elif '|' in para:
                         self._insert_table(page, para)
                     elif para.startswith('- ') or para.startswith('* '):
                         page.keyboard.press('Control+Shift+8')
-                        editor.type(para[2:])
+                        editor.press_sequentially(para[2:], delay=10)
                     elif re.match(r'^\d+\. ', para):
                         page.keyboard.press('Control+Shift+7')
-                        editor.type(re.sub(r'^\d+\. ', '', para))
+                        editor.press_sequentially(re.sub(r'^\d+\. ', '', para), delay=10)
                     else:
-                        editor.type(para)
+                        editor.press_sequentially(para, delay=10)
                     page.keyboard.press('Enter')
                     time.sleep(0.3)
 
@@ -469,7 +515,7 @@ class BaijiahaoPublisher:
             return True
         if page.locator(SEL_LOGIN_CONTAINER).count() > 0:
             return True
-        if page.locator(SEL_TITLE_INPUT).count() == 0 and not current_url.endswith("/edit"):
+        if page.locator(SEL_TITLE_INPUT).count() == 0 and "/edit" not in current_url:
             return True
         return False
 
@@ -484,11 +530,21 @@ class BaijiahaoPublisher:
         print("Cookies已保存")
 
     def _add_tags(self, page, tags: List[str]):
-        tag_input = page.locator(SEL_TAG_INPUT).first
+        if not tags:
+            return
+        tag_input = page.locator(SEL_TAG_INPUT)
+        if tag_input.count() == 0:
+            # 新版编辑页未发现标签输入框（标签可能在发布弹窗中设置），跳过不阻塞流程
+            print("未找到标签输入框，跳过标签添加。")
+            return
+        tag_input = tag_input.first
         for tag in tags:
-            tag_input.fill(tag)
-            page.keyboard.press('Enter')
-            time.sleep(0.5)
+            try:
+                tag_input.fill(tag)
+                page.keyboard.press('Enter')
+                time.sleep(0.5)
+            except Exception as e:
+                print(f"标签 '{tag}' 添加失败: {e}")
 
     def _set_cover(self, page, image_path: str):
         self._upload_cover_image(page, image_path)
