@@ -194,10 +194,28 @@ class BaijiahaoPublisher:
 
             title_input = page.locator(SEL_TITLE_INPUT).first
             try:
-                title_input.wait_for(state='visible', timeout=15000)
+                title_input.wait_for(state='visible', timeout=30000)
             except Exception:
-                browser.close()
-                return {'status': 'failed', 'message': '编辑页面加载失败，找不到标题输入框。可能页面结构已变更或网络异常。'}
+                # 首次等待失败：刷新页面重试一次（SPA 偶发加载不全）
+                print("标题输入框首次等待失败，刷新页面重试...")
+                try:
+                    page.reload(timeout=60000, wait_until='domcontentloaded')
+                    page.wait_for_load_state('networkidle', timeout=30000)
+                except Exception:
+                    pass
+                time.sleep(5)
+                try:
+                    title_input.wait_for(state='visible', timeout=30000)
+                except Exception:
+                    shot = self._save_debug_screenshot(page, title)
+                    cur_url = page.url
+                    pg_title = ''
+                    try:
+                        pg_title = page.title()
+                    except Exception:
+                        pass
+                    browser.close()
+                    return {'status': 'failed', 'message': f'编辑页面加载失败，找不到标题输入框。当前页面: {pg_title} ({cur_url})', 'screenshot': shot or ''}
 
             print("填写标题...")
             # 新版标题为 Lexical contenteditable div：click 聚焦后逐字输入（fill 不可靠），上限 64 字
@@ -265,26 +283,31 @@ class BaijiahaoPublisher:
             except Exception as e:
                 print(f"发布确认弹窗处理跳过: {e}")
 
-            # 等待成功提示 toast（百家号发布成功通常出现“发布成功/提交成功/审核”提示）
-            try:
-                page.wait_for_selector(SEL_SUCCESS_TOAST, timeout=20000)
-                result['status'] = 'published'
-                result['url'] = page.url
-                result['message'] = '发布成功（检测到成功提示）。'
-                return result
-            except Exception:
-                pass
-
-            # 备用判定：页面跳转离开编辑页（新版成功通常跳转到内容管理页，URL 不再含 /edit）
-            # 注：无法离线确认新版成功后的具体落地 URL，保留“URL 离开编辑页”判定
-            try:
-                page.wait_for_url(lambda url: url != before_url and 'edit' not in url, timeout=10000)
-                result['status'] = 'published'
-                result['url'] = page.url
-                result['message'] = '发布成功（页面已跳转）。'
-                return result
-            except Exception:
-                pass
+            # 等待成功信号：轮询页面全文找成功关键词（toast/弹窗/遮罩任何形式都算）
+            # 百家号成功文案实测为「提交成功，正在审核中」「发布成功」等
+            success_keywords = ('提交成功', '发布成功', '审核中', '发布完成')
+            deadline = time.time() + 25
+            while time.time() < deadline:
+                try:
+                    body_text = page.locator('body').inner_text()
+                    if any(k in body_text for k in success_keywords):
+                        result['status'] = 'published'
+                        result['url'] = page.url
+                        result['message'] = '发布成功（检测到提交成功/审核中提示）。'
+                        return result
+                except Exception:
+                    pass
+                # 页面已跳转离开编辑页也算成功
+                try:
+                    cur = page.url
+                    if cur != before_url and 'edit' not in cur:
+                        result['status'] = 'published'
+                        result['url'] = cur
+                        result['message'] = '发布成功（页面已跳转）。'
+                        return result
+                except Exception:
+                    pass
+                time.sleep(1)
 
             # 未检测到成功信号：尝试保存草稿兜底
             if self._try_save_draft(page):
