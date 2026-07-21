@@ -193,20 +193,16 @@ class BaijiahaoPublisher:
                     return {'status': 'login_required', 'message': '登录后仍无法进入编辑页面，请检查账号状态。'}
 
             title_input = page.locator(SEL_TITLE_INPUT).first
-            try:
-                title_input.wait_for(state='visible', timeout=30000)
-            except Exception:
-                # 首次等待失败：刷新页面重试一次（SPA 偶发加载不全）
-                print("标题输入框首次等待失败，刷新页面重试...")
+            # 注意：新版编辑器是重型 SPA，headless 下编辑区平均要 40 秒才真正渲染出尺寸；
+            # DOM attached 时元素是 0x0，等 visible/attached 都会误判，必须轮询真实尺寸
+            if not self._wait_editor_ready(page, timeout=90):
+                print("编辑区首次渲染超时，刷新页面重试...")
                 try:
                     page.reload(timeout=60000, wait_until='domcontentloaded')
                     page.wait_for_load_state('networkidle', timeout=30000)
                 except Exception:
                     pass
-                time.sleep(5)
-                try:
-                    title_input.wait_for(state='visible', timeout=30000)
-                except Exception:
+                if not self._wait_editor_ready(page, timeout=90):
                     shot = self._save_debug_screenshot(page, title)
                     cur_url = page.url
                     pg_title = ''
@@ -215,16 +211,33 @@ class BaijiahaoPublisher:
                     except Exception:
                         pass
                     browser.close()
-                    return {'status': 'failed', 'message': f'编辑页面加载失败，找不到标题输入框。当前页面: {pg_title} ({cur_url})', 'screenshot': shot or ''}
+                    return {'status': 'failed', 'message': f'编辑页面加载失败，编辑区未渲染完成。当前页面: {pg_title} ({cur_url})', 'screenshot': shot or ''}
 
             print("填写标题...")
-            # 新版标题为 Lexical contenteditable div：click 聚焦后逐字输入（fill 不可靠），上限 64 字
-            title_input.click()
+            # 渲染完成后标题框有真实尺寸，点击聚焦输入（上限 64 字）
+            try:
+                title_input.click(force=True, timeout=10000)
+            except Exception:
+                page.evaluate("""() => {
+                    const el = document.querySelector('.input-box[data-testid="news-title-input"] [contenteditable="true"]');
+                    if (el) el.focus();
+                }""")
             time.sleep(0.3)
             page.keyboard.press('Control+A')
             page.keyboard.press('Delete')
-            title_input.press_sequentially(title[:64], delay=15)
-            time.sleep(0.5)
+            page.keyboard.insert_text(title[:64])
+            time.sleep(0.8)
+            # 验证标题真的填进去了；键盘输入无效时用 execCommand 兜底（Lexical 支持）
+            try:
+                if not title_input.inner_text().strip():
+                    print("键盘输入未生效，改用 JS execCommand 填入标题...")
+                    page.evaluate("""(txt) => {
+                        const el = document.querySelector('.input-box[data-testid="news-title-input"] [contenteditable="true"]');
+                        if (el) { el.focus(); document.execCommand('selectAll', false, null); document.execCommand('insertText', false, txt); }
+                    }""", title[:64])
+                    time.sleep(0.5)
+            except Exception as e:
+                print(f"标题验证/兜底异常: {e}")
 
             print("填写正文（含图片上传）...")
             self._fill_content_with_images(page, content, image_map)
@@ -252,6 +265,36 @@ class BaijiahaoPublisher:
 
             browser.close()
             return result
+
+    def _wait_editor_ready(self, page, timeout: int = 90) -> bool:
+        """轮询等待新版编辑器真正渲染完成（标题容器有实际尺寸，且正文 iframe 就位）。
+
+        新版编辑器为重型 SPA，headless 下编辑区平均需 40 秒渲染；DOM attached 时
+        元素尺寸为 0x0，不能用 visible/attached 判定。期间顺手关闭功能介绍弹窗。
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                know = page.locator('button:has-text("我知道了")')
+                if know.count() > 0 and know.first.is_visible():
+                    know.first.click(force=True)
+            except Exception:
+                pass
+            try:
+                ready = page.evaluate("""() => {
+                    const b = document.querySelector('.input-box[data-testid="news-title-input"]');
+                    if (!b) return false;
+                    const r = b.getBoundingClientRect();
+                    if (r.width < 100 || r.height < 10) return false;
+                    const ifr = document.querySelector('iframe#ueditor_0');
+                    return !!ifr;
+                }""")
+                if ready:
+                    return True
+            except Exception:
+                pass
+            time.sleep(2)
+        return False
 
     def _do_publish(self, page, title: str) -> Dict:
         """点击发布并用显式等待验证结果：成功提示 toast 或跳转离开编辑页。"""
@@ -391,9 +434,27 @@ class BaijiahaoPublisher:
 
     def _fill_content_with_images(self, page, content: str, image_map: Dict[str, str]):
         # 新版正文为 UEditor，编辑区在 iframe#ueditor_0 内的 body（contenteditable）
+        # UEditor 内部初始化也滞后于外层渲染，轮询等 iframe 内 body 变为 contenteditable
         editor = page.frame_locator(SEL_EDITOR_IFRAME).locator(SEL_EDITOR_BODY).first
-        editor.wait_for(state='visible', timeout=15000)
-        editor.click()
+        ce_ready = False
+        for _ in range(20):
+            try:
+                if page.frame_locator(SEL_EDITOR_IFRAME).locator('[contenteditable="true"]').count() > 0:
+                    ce_ready = True
+                    break
+            except Exception:
+                pass
+            time.sleep(1.5)
+        if not ce_ready:
+            print("警告：UEditor 正文编辑区 contenteditable 未就绪，仍尝试直接点击 body")
+        try:
+            editor.wait_for(state='attached', timeout=20000)
+        except Exception:
+            pass
+        try:
+            editor.click(force=True, timeout=5000)
+        except Exception:
+            pass
         time.sleep(0.3)
 
         parts = re.split(r'(!\[[^\]]*\]\([^)]+\))', content)
