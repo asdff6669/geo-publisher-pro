@@ -535,6 +535,35 @@ async def get_publish_records():
     return {"success": True, "records": [], "total": 0}
 
 
+@app.delete("/publish/records/{index}")
+async def delete_publish_record(index: int):
+    rf = RECORDS_DIR / "publish_records.json"
+    if not rf.exists():
+        raise HTTPException(status_code=404, detail="No records")
+    with open(rf, "r", encoding="utf-8") as f:
+        records = json.load(f)
+    if index < 0 or index >= len(records):
+        raise HTTPException(status_code=404, detail="Record index out of range")
+    removed = records.pop(index)
+    with open(rf, "w", encoding="utf-8") as f:
+        json.dump(records, f, ensure_ascii=False, indent=2)
+    return {"success": True, "removed_title": removed.get("title", ""), "remaining": len(records)}
+
+
+@app.post("/publish/records/clear_failed")
+async def clear_failed_publish_records():
+    rf = RECORDS_DIR / "publish_records.json"
+    if not rf.exists():
+        return {"success": True, "removed": 0, "remaining": 0}
+    with open(rf, "r", encoding="utf-8") as f:
+        records = json.load(f)
+    kept = [r for r in records if r.get("status") not in ("failed", "login_required")]
+    removed = len(records) - len(kept)
+    with open(rf, "w", encoding="utf-8") as f:
+        json.dump(kept, f, ensure_ascii=False, indent=2)
+    return {"success": True, "removed": removed, "remaining": len(kept)}
+
+
 @app.get("/knowledge/{industry_id}/products")
 async def get_products(industry_id: str):
     kb = KnowledgeBase(industry_id)

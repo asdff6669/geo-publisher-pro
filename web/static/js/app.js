@@ -905,8 +905,11 @@ function loadPublishRecords() {
       el.innerHTML = '<p style="color:var(--text-secondary)">暂无发布记录</p>';
       return;
     }
-    var html = '<table class="table"><thead><tr><th>标题</th><th>平台</th><th>状态</th><th>时间</th></tr></thead><tbody>';
-    for (var i = 0; i < res.records.length; i++) {
+    var html = '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' +
+      '<button class="btn btn-secondary" onclick="clearFailedRecords()" style="font-size:13px;padding:6px 12px">清空失败记录</button></div>' +
+      '<table class="table"><thead><tr><th>标题</th><th>平台</th><th>状态</th><th>时间</th><th>操作</th></tr></thead><tbody>';
+    // 最新记录显示在最上面；idx 为原始数组下标（删除接口按原始下标定位）
+    for (var i = res.records.length - 1; i >= 0; i--) {
       var r = res.records[i];
       var statusTag = r.status === 'published' ? '<span class="tag tag-green">已发布</span>' :
                       r.status === 'draft' ? '<span class="tag tag-yellow">草稿</span>' :
@@ -914,11 +917,28 @@ function loadPublishRecords() {
                       r.status === 'login_required' ? '<span class="tag tag-red">需登录</span>' :
                       '<span class="tag tag-blue">处理中</span>';
       var errorMsg = (r.status === 'failed' || r.status === 'login_required') && (r.error || r.message) ? ' <small style="color:var(--text-secondary)">(' + escapeHtml(r.error || r.message) + ')</small>' : '';
-      html += '<tr><td>' + escapeHtml(r.title || '-') + '</td><td>' + escapeHtml(r.platform) + '</td><td>' + statusTag + errorMsg + '</td><td>' + escapeHtml(r.time) + '</td></tr>';
+      html += '<tr><td>' + escapeHtml(r.title || '-') + '</td><td>' + escapeHtml(r.platform) + '</td><td>' + statusTag + errorMsg + '</td><td>' + escapeHtml(r.time) + '</td>' +
+              '<td><button class="btn btn-secondary" onclick="deletePublishRecord(' + i + ')" style="font-size:12px;padding:4px 10px">删除</button></td></tr>';
     }
       html += '</tbody></table>';
       el.innerHTML = html;
   });
+}
+
+function deletePublishRecord(index) {
+  if (!confirm('确认删除这条发布记录？')) return;
+  fetch('/publish/records/' + index, { method: 'DELETE', credentials: 'same-origin' }).then(function(r) { return r.json(); }).then(function(res) {
+    if (res.success) { toast('记录已删除', 'success'); loadPublishRecords(); }
+    else { toast('删除失败: ' + (res.detail || ''), 'error'); }
+  }).catch(function() { toast('删除失败', 'error'); });
+}
+
+function clearFailedRecords() {
+  if (!confirm('确认清空所有「失败/需登录」的发布记录？已发布和草稿记录会保留。')) return;
+  fetch('/publish/records/clear_failed', { method: 'POST', credentials: 'same-origin' }).then(function(r) { return r.json(); }).then(function(res) {
+    if (res.success) { toast('已清空 ' + res.removed + ' 条失败记录', 'success'); loadPublishRecords(); }
+    else { toast('清空失败: ' + (res.detail || ''), 'error'); }
+  }).catch(function() { toast('清空失败', 'error'); });
 }
 
 function deleteContent(contentId) {
