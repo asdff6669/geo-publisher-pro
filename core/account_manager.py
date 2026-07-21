@@ -74,6 +74,7 @@ SEED_DATA = {
             "phone": "",
             "note": "默认类目（原单账号数据）",
             "industry_ids": [],
+            "legacy_cookies": True,
             "accounts": {
                 "baijiahao": {"username": "赵探长观察室", "status": "active"}
             },
@@ -250,7 +251,9 @@ class AccountManager:
 
         - client_id 为 None/''/'default'：返回旧格式 data/cookies/{platform}.json；
         - 否则优先新格式 {client_id}_{platform}.json；
-        - 新格式文件不存在但旧格式存在时，回退旧格式（原单账号数据直接可用）。
+        - 仅当客户在 accounts.json 中标记 "legacy_cookies": true（原单账号数据
+          归属该客户）且新格式不存在时，才回退旧格式；普通新客户绝不回退，
+          避免误用其他客户的登录态。
         """
         legacy = COOKIES_DIR / f"{platform}.json"
         if _is_default_client(client_id):
@@ -258,7 +261,8 @@ class AccountManager:
         new_path = COOKIES_DIR / f"{client_id}_{platform}.json"
         if new_path.exists():
             return new_path
-        if legacy.exists():
+        client = self.get_client(client_id)
+        if client and client.get("legacy_cookies") and legacy.exists():
             return legacy
         return new_path
 
