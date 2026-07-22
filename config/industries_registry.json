@@ -1,13 +1,6 @@
 {
   "registry": [
     {
-      "id": "testing_industry",
-      "name": "测试行业",
-      "description": "测试描述",
-      "template_file": "testing_industry.json",
-      "status": "active"
-    },
-    {
       "id": "hazardous_oil_tanker",
       "name": "危险品油罐车",
       "description": "危险品油罐车行业涉及用于运输易燃、易爆、有毒等危险液体（如原油、成品油、化工品）的专用车辆，需符合严格的安全标准和法规。",
