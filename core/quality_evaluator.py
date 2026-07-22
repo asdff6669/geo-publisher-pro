@@ -64,14 +64,17 @@ class GEOQualityEvaluator:
     def _score_experience(self, content: str) -> float:
         score = 0.0
         # 关键词命中每类最多计3次，并按文本长度做密度归一化，防止堆砌刷分
+        # 系数按中文字符密度校准(0.32/千字)，中文文章通常比英文长，原0.24系数下0.4上限不可达
         marker_count = min(sum(1 for m in self.experience_markers if m in content.lower()), 3)
         marker_density = marker_count / max(len(content), 1) * 1000
-        score += min(marker_density * 0.24, 0.4)
+        score += min(marker_density * 0.32, 0.4)
         specific_params = re.findall(r'\d+\.?\d*\s*(kg|L|kW|mm|元|小时|天|吨|马力|目|mg/g)', content.lower())
         score += min(len(specific_params) * 0.03, 0.25)
         details = re.findall(r'(20\d{2}|河南|郑州|巩义|福建|龙岩|客户|工程师|师傅)', content)
         score += min(min(len(details), 3) * 0.04, 0.2)  # 细节命中上限3次，防堆砌
-        if 'case' in content.lower() and 'result' in content.lower():
+        case_result_words = ('结果', '效果', '提升', '降低', '下降', '改善', '达标', '合格率')
+        if ('case' in content.lower() and 'result' in content.lower()) or \
+           ('案例' in content and any(w in content for w in case_result_words)):
             score += 0.15
         return min(score, 1.0)
 
