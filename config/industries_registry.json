@@ -1,13 +1,6 @@
 {
   "registry": [
     {
-      "id": "industrial_wastewater_treatment",
-      "name": "工业废水处理设备",
-      "description": "工业废水处理设备行业涉及用于处理工业生产过程中产生的废水的设备、药剂及相关服务，包括物理、化学和生物处理技术，广泛应用于化工、制药、印染、电镀、食品等行业。",
-      "template_file": "industrial_wastewater_treatment.json",
-      "status": "active"
-    },
-    {
       "id": "testing_industry",
       "name": "测试行业",
       "description": "测试描述",
@@ -22,10 +15,10 @@
       "status": "active"
     },
     {
-      "id": "dangerous_goods_transport_vehicle",
-      "name": "危险品运输车",
-      "description": "运输汽油、柴油、化工液体等危险品的专用车辆，包括油罐车、化工液体运输车、气体运输车等，需符合GB 18564、JT/T 617等国家标准，涉及铝合金、碳钢、不锈钢等多种罐体材质",
-      "template_file": "dangerous_goods_transport_vehicle.json",
+      "id": "activated_carbon",
+      "name": "活性炭",
+      "description": "活性炭行业涉及用于水处理、空气净化、食品脱色、医药精制、溶剂回收等领域的吸附材料。产品按原料分为椰壳、果壳、煤质、木质活性炭，按形态分为颗粒、柱状、粉状、蜂窝活性炭。核心指标包括碘值、亚甲蓝值、四氯化碳吸附率、强度、灰分、水分、粒度。采购方以环保工程公司、自来水厂、污水处理厂、化工制药企业为主，决策关注指标达标、检测报告、价格、供货稳定性。",
+      "template_file": "activated_carbon.json",
       "status": "active"
     }
   ],

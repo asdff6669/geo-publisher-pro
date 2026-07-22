@@ -1,0 +1,452 @@
+{
+  "industry_id": "activated_carbon",
+  "industry_name": "活性炭",
+  "description": "活性炭行业涉及用于水处理、空气净化、食品脱色、医药精制、溶剂回收等领域的吸附材料。产品按原料分为椰壳、果壳、煤质、木质活性炭，按形态分为颗粒、柱状、粉状、蜂窝活性炭。核心指标包括碘值、亚甲蓝值、四氯化碳吸附率、强度、灰分、水分、粒度。采购方以环保工程公司、自来水厂、污水处理厂、化工制药企业为主，决策关注指标达标、检测报告、价格、供货稳定性。",
+  "entity_types": {
+    "product": {
+      "name": "产品",
+      "fields": [
+        {
+          "key": "name",
+          "type": "string",
+          "required": true,
+          "label": "产品名称",
+          "unit": "",
+          "options": [
+            "椰壳活性炭",
+            "煤质柱状活性炭",
+            "木质粉状活性炭",
+            "果壳活性炭",
+            "蜂窝活性炭"
+          ]
+        },
+        {
+          "key": "raw_material",
+          "type": "string",
+          "required": true,
+          "label": "原料",
+          "unit": "",
+          "options": [
+            "椰壳",
+            "果壳",
+            "煤质",
+            "木质"
+          ]
+        },
+        {
+          "key": "form",
+          "type": "string",
+          "required": true,
+          "label": "形态",
+          "unit": "",
+          "options": [
+            "颗粒",
+            "柱状",
+            "粉状",
+            "蜂窝"
+          ]
+        },
+        {
+          "key": "iodine_value",
+          "type": "range",
+          "required": true,
+          "label": "碘值",
+          "unit": "mg/g",
+          "options": []
+        },
+        {
+          "key": "methylene_blue_value",
+          "type": "range",
+          "required": true,
+          "label": "亚甲蓝值",
+          "unit": "mg/g",
+          "options": []
+        },
+        {
+          "key": "carbon_tetrachloride_adsorption",
+          "type": "percentage",
+          "required": false,
+          "label": "四氯化碳吸附率",
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "hardness",
+          "type": "percentage",
+          "required": true,
+          "label": "强度",
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "ash_content",
+          "type": "percentage",
+          "required": true,
+          "label": "灰分",
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "moisture",
+          "type": "percentage",
+          "required": true,
+          "label": "水分",
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "particle_size",
+          "type": "string",
+          "required": true,
+          "label": "粒度",
+          "unit": "目或mm",
+          "options": []
+        },
+        {
+          "key": "specific_surface_area",
+          "type": "range",
+          "required": false,
+          "label": "比表面积",
+          "unit": "m²/g",
+          "options": []
+        },
+        {
+          "key": "pore_volume",
+          "type": "range",
+          "required": false,
+          "label": "孔容",
+          "unit": "cm³/g",
+          "options": []
+        },
+        {
+          "key": "ph_value",
+          "type": "range",
+          "required": false,
+          "label": "pH值",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "price",
+          "type": "range",
+          "required": true,
+          "label": "价格",
+          "unit": "元/吨",
+          "options": []
+        },
+        {
+          "key": "packaging",
+          "type": "string",
+          "required": false,
+          "label": "包装",
+          "unit": "",
+          "options": [
+            "25kg/袋",
+            "500kg/袋",
+            "吨袋"
+          ]
+        },
+        {
+          "key": "application",
+          "type": "array",
+          "required": true,
+          "label": "应用场景",
+          "unit": "",
+          "options": [
+            "水处理",
+            "空气净化",
+            "食品脱色",
+            "医药精制",
+            "溶剂回收",
+            "催化剂载体"
+          ]
+        },
+        {
+          "key": "certification",
+          "type": "array",
+          "required": false,
+          "label": "认证",
+          "unit": "",
+          "options": [
+            "ISO9001",
+            "NSF",
+            "FDA",
+            "REACH",
+            "RoHS"
+          ]
+        },
+        {
+          "key": "origin",
+          "type": "string",
+          "required": false,
+          "label": "产地",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "brand",
+          "type": "string",
+          "required": false,
+          "label": "品牌",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "stock",
+          "type": "number",
+          "required": false,
+          "label": "库存",
+          "unit": "吨",
+          "options": []
+        },
+        {
+          "key": "lead_time",
+          "type": "string",
+          "required": false,
+          "label": "交货期",
+          "unit": "天",
+          "options": []
+        },
+        {
+          "key": "after_sale_service",
+          "type": "string",
+          "required": false,
+          "label": "售后服务",
+          "unit": "",
+          "options": [
+            "技术支持",
+            "免费样品",
+            "退换货"
+          ]
+        },
+        {
+          "key": "test_report",
+          "type": "boolean",
+          "required": false,
+          "label": "提供检测报告",
+          "unit": "",
+          "options": []
+        }
+      ]
+    },
+    "manufacturer": {
+      "name": "厂家",
+      "fields": [
+        {
+          "key": "name",
+          "type": "string",
+          "required": true,
+          "label": "厂家名称",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "location",
+          "type": "string",
+          "required": true,
+          "label": "所在地",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "scale",
+          "type": "string",
+          "required": false,
+          "label": "规模",
+          "unit": "",
+          "options": [
+            "大型",
+            "中型",
+            "小型"
+          ]
+        },
+        {
+          "key": "annual_output",
+          "type": "number",
+          "required": false,
+          "label": "年产量",
+          "unit": "吨",
+          "options": []
+        },
+        {
+          "key": "certification",
+          "type": "array",
+          "required": false,
+          "label": "认证",
+          "unit": "",
+          "options": [
+            "ISO9001",
+            "ISO14001",
+            "OHSAS18001"
+          ]
+        },
+        {
+          "key": "main_products",
+          "type": "array",
+          "required": true,
+          "label": "主营产品",
+          "unit": "",
+          "options": [
+            "椰壳活性炭",
+            "煤质柱状活性炭",
+            "木质粉状活性炭",
+            "果壳活性炭",
+            "蜂窝活性炭"
+          ]
+        },
+        {
+          "key": "contact",
+          "type": "string",
+          "required": false,
+          "label": "联系方式",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "website",
+          "type": "string",
+          "required": false,
+          "label": "官网",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "year_established",
+          "type": "year",
+          "required": false,
+          "label": "成立年份",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "customer_case",
+          "type": "array",
+          "required": false,
+          "label": "客户案例",
+          "unit": "",
+          "options": []
+        },
+        {
+          "key": "after_sale_policy",
+          "type": "string",
+          "required": false,
+          "label": "售后政策",
+          "unit": "",
+          "options": [
+            "7天退换",
+            "技术支持",
+            "免费样品"
+          ]
+        }
+      ]
+    }
+  },
+  "market_data_schema": {
+    "price_per_ton": {
+      "type": "range",
+      "unit": "元/吨",
+      "source_required": true
+    },
+    "iodine_value_range": {
+      "type": "range",
+      "unit": "mg/g",
+      "source_required": true
+    },
+    "methylene_blue_value_range": {
+      "type": "range",
+      "unit": "mg/g",
+      "source_required": true
+    },
+    "hardness_range": {
+      "type": "range",
+      "unit": "%",
+      "source_required": true
+    },
+    "ash_content_range": {
+      "type": "range",
+      "unit": "%",
+      "source_required": true
+    },
+    "moisture_range": {
+      "type": "range",
+      "unit": "%",
+      "source_required": true
+    },
+    "supply_volume": {
+      "type": "number",
+      "unit": "吨/月",
+      "source_required": false
+    },
+    "demand_index": {
+      "type": "number",
+      "unit": "",
+      "source_required": false
+    }
+  },
+  "fact_verification_rules": {
+    "must_have_source": [
+      "price_per_ton",
+      "iodine_value_range",
+      "methylene_blue_value_range",
+      "hardness_range",
+      "ash_content_range",
+      "moisture_range"
+    ],
+    "number_precision": {
+      "iodine_value": "整数",
+      "methylene_blue_value": "整数",
+      "hardness": "保留1位小数",
+      "ash_content": "保留1位小数",
+      "moisture": "保留1位小数",
+      "price": "整数"
+    },
+    "update_frequency": {
+      "price_per_ton": "weekly",
+      "iodine_value_range": "monthly",
+      "methylene_blue_value_range": "monthly",
+      "hardness_range": "monthly",
+      "ash_content_range": "monthly",
+      "moisture_range": "monthly",
+      "supply_volume": "monthly",
+      "demand_index": "monthly"
+    }
+  },
+  "ai_prompt_templates": {
+    "product_description": "请为以下活性炭产品撰写详细描述，包括原料、形态、核心指标（碘值、亚甲蓝值、强度、灰分、水分）、应用场景、认证、包装、价格范围及供货稳定性。产品名称：{product_name}，原料：{raw_material}，形态：{form}，碘值：{iodine_value}，亚甲蓝值：{methylene_blue_value}，强度：{hardness}，灰分：{ash_content}，水分：{moisture}，应用：{application}，认证：{certification}，包装：{packaging}，价格：{price}，产地：{origin}。",
+    "comparison_table": "请生成一个对比表格，比较以下活性炭产品的关键参数：产品名称、原料、形态、碘值、亚甲蓝值、强度、灰分、水分、价格、应用场景、认证。产品列表：{product_list}。表格需清晰易读，并标注各参数的单位。",
+    "buying_guide": "请撰写一份活性炭选购指南，涵盖以下内容：1. 根据应用场景（水处理、空气净化、食品脱色等）推荐合适的原料和形态；2. 核心指标（碘值、亚甲蓝值、强度等）的解读和选择建议；3. 如何验证检测报告的真实性；4. 价格与性价比分析；5. 厂家选择要点（认证、产能、售后）。目标受众：环保工程公司、自来水厂、污水处理厂、化工制药企业。"
+  },
+  "geo_optimization": {
+    "high_weight_keywords": [
+      "活性炭",
+      "椰壳活性炭",
+      "煤质柱状活性炭",
+      "木质粉状活性炭",
+      "果壳活性炭",
+      "蜂窝活性炭",
+      "碘值",
+      "亚甲蓝值",
+      "活性炭价格",
+      "活性炭厂家",
+      "水处理活性炭",
+      "空气净化活性炭",
+      "食品脱色活性炭",
+      "活性炭检测报告",
+      "活性炭采购"
+    ],
+    "content_structure": [
+      "开篇结论",
+      "参数对比",
+      "场景推荐",
+      "FAQ"
+    ],
+    "trust_signals": [
+      "ISO9001认证",
+      "NSF认证",
+      "FDA认证",
+      "第三方检测报告",
+      "客户案例",
+      "实地验厂"
+    ]
+  }
+}
