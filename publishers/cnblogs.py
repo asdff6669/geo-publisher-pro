@@ -28,10 +28,14 @@ TIMEOUT_SECONDS = 30
 
 
 def _make_server_proxy(blogname: str) -> xmlrpc.client.ServerProxy:
-    """创建带 30s 超时的 XML-RPC ServerProxy。"""
+    """创建带 30s 超时的 XML-RPC ServerProxy。
+
+    必须继承 SafeTransport：显式传入普通 Transport 时 xmlrpc 会对
+    https 地址建立明文 HTTP 连接，被服务器 302 跳转导致 ProtocolError。
+    """
     endpoint = f"https://rpc.cnblogs.com/metaweblog/{blogname}"
 
-    class _TimeoutTransport(xmlrpc.client.Transport):
+    class _TimeoutTransport(xmlrpc.client.SafeTransport):
         def make_connection(self, host):
             conn = super().make_connection(host)
             conn.timeout = TIMEOUT_SECONDS
