@@ -1124,30 +1124,44 @@ function deleteContent(contentId) {
 }
 
 var _monitorTrendChart = null;
-var _monitorPlatformNames = { deepseek: 'DeepSeek', doubao: '豆包', wenxin: '文心一言', kimi: 'Kimi', xinghuo: '讯飞星火' };
+var _monitorPlatformNames = { deepseek: 'DeepSeek', doubao: '豆包', wenxin: '文心一言', qianwen: '千问', kimi: 'Kimi', xunfei: '讯飞星火', kua_ke: '夸克AI', baidu_ai: '百度AI', douyin_ai: '抖音AI', nami_ai: '纳米AI', yuanbao: '腾讯元宝' };
 var _monitorQualityLabels = { direct: '直接推荐', reference: '参考引用', implicit: '间接提及' };
 var _monitorQualityClass = { direct: 'quality-direct', reference: 'quality-reference', implicit: 'quality-implicit' };
 
 function renderMonitor(area) {
   area.innerHTML =
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">' +
       '<div></div>' +
       '<div style="display:flex;gap:8px">' +
         '<button class="btn btn-primary" id="monCreateTaskBtn">+ 新建监测任务</button>' +
         '<button class="btn btn-secondary" id="monRefreshBtn">刷新数据</button>' +
       '</div>' +
     '</div>' +
+    '<div style="display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap">' +
+      '<button class="btn btn-sm btn-primary" onclick="renderMonitor(document.getElementById(\'contentArea\'))">📊 总览</button>' +
+      '<button class="btn btn-sm btn-secondary" onclick="window.location.href=\'/monitor/distillation\'">💧 蒸馏词</button>' +
+      '<button class="btn btn-sm btn-secondary" onclick="window.location.href=\'/monitor/exposure\'">📞 曝光统计</button>' +
+      '<button class="btn btn-sm btn-secondary" onclick="window.location.href=\'/monitor/sentiment\'">😊 舆情分析</button>' +
+      '<button class="btn btn-sm btn-secondary" onclick="window.location.href=\'/monitor/rankings\'">🏆 TOP排名</button>' +
+    '</div>' +
     '<div class="stats-grid">' +
       '<div class="stat-card"><div class="stat-value" id="monTodayMentions">0</div><div class="stat-label">今日收录总量</div><div id="monMentionsChange" style="font-size:12px;margin-top:4px"></div></div>' +
       '<div class="stat-card"><div class="stat-value" id="monFoundKeywords">0</div><div class="stat-label">覆盖搜索词</div></div>' +
       '<div class="stat-card"><div class="stat-value" id="monPlatformsActive">0</div><div class="stat-label">监测平台数</div></div>' +
-      '<div class="stat-card"><div class="stat-value" id="monTotalKeywords">0</div><div class="stat-label">累计搜索词</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monDistillationWords">0</div><div class="stat-label">蒸馏词数量</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monPhoneExposure">0</div><div class="stat-label">电话曝光次数</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monWebsiteExposure">0</div><div class="stat-label">网站曝光次数</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monPositiveSentiment">0%</div><div class="stat-label">正向舆情占比</div></div>' +
+      '<div class="stat-card"><div class="stat-value" id="monTop1Ratio">0%</div><div class="stat-label">TOP1 排名占比</div></div>' +
     '</div>' +
     '<div style="display:flex;gap:16px;margin-bottom:16px">' +
-      '<div class="card" style="flex:2"><div class="card-title">AI平台收录分布</div><div id="monPlatformDist"><p style="color:var(--text-secondary)">加载中...</p></div></div>' +
+      '<div class="card" style="flex:2"><div class="card-title">AI平台收录分布 (11平台)</div><div id="monPlatformDist"><p style="color:var(--text-secondary)">加载中...</p></div></div>' +
       '<div class="card" style="flex:1"><div class="card-title">告警 <span id="monAlertCount" style="background:var(--danger);color:#fff;font-size:11px;padding:1px 6px;border-radius:10px">0</span></div><div id="monAlertList" style="max-height:200px;overflow-y:auto"><p style="color:var(--text-secondary)">暂无告警</p></div></div>' +
     '</div>' +
-    '<div class="card"><div class="card-title">收录趋势（近30天）</div><div style="position:relative;height:260px"><canvas id="monTrendChart"></canvas></div></div>' +
+    '<div style="display:flex;gap:16px;margin-bottom:16px">' +
+      '<div class="card" style="flex:1"><div class="card-title">收录趋势（近30天）</div><div style="position:relative;height:200px"><canvas id="monTrendChart"></canvas></div></div>' +
+      '<div class="card" style="flex:1"><div class="card-title">舆情趋势</div><div style="position:relative;height:200px"><canvas id="monSentimentChart"></canvas></div></div>' +
+    '</div>' +
     '<div class="card"><div class="card-title">监测任务</div><div id="monTaskList"><p style="color:var(--text-secondary)">加载中...</p></div></div>' +
     '<div class="card"><div class="card-title">关键词收录详情</div><div id="monResultsTable"><p style="color:var(--text-secondary)">加载中...</p></div></div>';
 
@@ -1165,13 +1179,18 @@ function _monLoadDashboard() {
     document.getElementById('monTodayMentions').textContent = today.total_mentions || 0;
     document.getElementById('monFoundKeywords').textContent = today.found_keywords || 0;
     document.getElementById('monPlatformsActive').textContent = today.platforms_active || 0;
-    document.getElementById('monTotalKeywords').textContent = overall.total_keywords || 0;
+    document.getElementById('monDistillationWords').textContent = today.distillation_words || 0;
+    document.getElementById('monPhoneExposure').textContent = today.phone_exposure || 0;
+    document.getElementById('monWebsiteExposure').textContent = today.website_exposure || 0;
+    document.getElementById('monPositiveSentiment').textContent = (today.positive_sentiment_rate || 0) + '%';
+    document.getElementById('monTop1Ratio').textContent = (today.top1_ratio || 0) + '%';
     var changeEl = document.getElementById('monMentionsChange');
     var ch = today.change_from_yesterday || 0;
     changeEl.textContent = ch > 0 ? '↑ +' + ch + ' 较昨日' : ch < 0 ? '↓ ' + ch + ' 较昨日' : '';
     changeEl.style.color = ch > 0 ? 'var(--success)' : ch < 0 ? 'var(--danger)' : '';
     _monRenderPlatformDist(overall.platforms || []);
     _monRenderTrend(data.trend || []);
+    _monRenderSentimentTrend(data.sentiment_trend || []);
     _monRenderResults(data.recent_results || []);
   });
   apiCall('/monitor/tasks').then(function(data) {
@@ -1191,16 +1210,19 @@ function _monLoadDashboard() {
   });
 }
 
+var _monitorPlatformColors = { deepseek: '#3b82f6', doubao: '#f59e0b', wenxin: '#2563eb', qianwen: '#8b5cf6', kimi: '#6366f1', xunfei: '#ef4444', kua_ke: '#06b6d4', baidu_ai: '#dc2626', douyin_ai: '#ec4899', nami_ai: '#14b8a6', yuanbao: '#eab308' };
+
 function _monRenderPlatformDist(platforms) {
   var el = document.getElementById('monPlatformDist');
   if (!platforms.length) { el.innerHTML = '<p style="color:var(--text-secondary)">暂无数据</p>'; return; }
   var maxC = Math.max.apply(null, platforms.map(function(p) { return p.count; })) || 1;
   el.innerHTML = platforms.map(function(p) {
     var pct = (p.count / maxC * 100).toFixed(1);
+    var color = _monitorPlatformColors[p.name] || 'var(--primary)';
     return '<div style="display:flex;align-items:center;gap:12px;margin:8px 0">' +
-      '<span style="min-width:80px;font-size:14px">' + (_monitorPlatformNames[p.name] || escapeHtml(p.name)) + '</span>' +
-      '<span style="min-width:40px;text-align:right;font-weight:600;color:var(--primary);font-size:14px">' + p.count + '</span>' +
-      '<div style="flex:1;height:8px;background:var(--bg-secondary);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:linear-gradient(90deg,var(--primary),#06b6d4);border-radius:4px;transition:width 0.5s"></div></div></div>';
+      '<span style="min-width:90px;font-size:13px">' + (_monitorPlatformNames[p.name] || escapeHtml(p.name)) + '</span>' +
+      '<span style="min-width:40px;text-align:right;font-weight:600;font-size:13px">' + p.count + '</span>' +
+      '<div style="flex:1;height:8px;background:var(--bg-secondary);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:' + color + ';border-radius:4px;transition:width 0.5s"></div></div></div>';
   }).join('');
 }
 
@@ -1214,6 +1236,18 @@ function _monRenderTrend(trend) {
   _monitorTrendChart = new Chart(ctx, { type: 'line', data: { labels: labels, datasets: [{ label: '已收录', data: foundData, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.3 }, { label: '总检测', data: totalData, borderColor: '#9ca3af', backgroundColor: 'rgba(156,163,175,0.1)', fill: true, tension: 0.3 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } }, x: { ticks: { maxTicksLimit: 15 } } }, plugins: { legend: { position: 'top' } } } });
 }
 
+var _monitorSentimentChart = null;
+function _monRenderSentimentTrend(trend) {
+  var ctx = document.getElementById('monSentimentChart');
+  if (!ctx) return;
+  var labels = trend.map(function(t) { return t.date; });
+  var posData = trend.map(function(t) { return t.positive || 0; });
+  var neuData = trend.map(function(t) { return t.neutral || 0; });
+  var negData = trend.map(function(t) { return t.negative || 0; });
+  if (_monitorSentimentChart) { _monitorSentimentChart.data.labels = labels; _monitorSentimentChart.data.datasets[0].data = posData; _monitorSentimentChart.data.datasets[1].data = neuData; _monitorSentimentChart.data.datasets[2].data = negData; _monitorSentimentChart.update(); return; }
+  _monitorSentimentChart = new Chart(ctx, { type: 'line', data: { labels: labels, datasets: [{ label: '正面', data: posData, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3 }, { label: '中性', data: neuData, borderColor: '#9ca3af', backgroundColor: 'rgba(156,163,175,0.1)', fill: true, tension: 0.3 }, { label: '负面', data: negData, borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true }, x: { ticks: { maxTicksLimit: 15 } } }, plugins: { legend: { position: 'top' } } } });
+}
+
 function _monRenderResults(results) {
   var el = document.getElementById('monResultsTable');
   if (!results.length) { el.innerHTML = '<p style="color:var(--text-secondary)">暂无数据</p>'; return; }
@@ -1221,7 +1255,8 @@ function _monRenderResults(results) {
   for (var i = 0; i < results.length; i++) {
     var r = results[i];
     var pName = _monitorPlatformNames[r.platform] || escapeHtml(r.platform);
-    var pBadge = '<span style="font-size:12px;padding:2px 8px;border-radius:10px;background:' + (r.platform === 'deepseek' ? '#eff6ff;color:#2563eb' : '#fef3c7;color:#d97706') + '">' + pName + '</span>';
+    var pColor = _monitorPlatformColors[r.platform] || 'var(--primary)';
+    var pBadge = '<span style="font-size:12px;padding:2px 8px;border-radius:10px;background:' + pColor + '22;color:' + pColor + ';font-weight:500">' + pName + '</span>';
     var foundTag = r.found ? '<span style="color:#10b981;font-weight:500">✓ 已收录</span>' : '<span style="color:#ef4444;font-weight:500">✗ 未收录</span>';
     var qLabel = _monitorQualityLabels[r.citation_quality] || '-';
     var qClass = _monitorQualityClass[r.citation_quality] || '';
@@ -1255,7 +1290,19 @@ function _monShowCreateTaskModal() {
         '<div class="form-group"><label class="form-label">任务名称</label><input class="form-input" id="monTaskName" placeholder="例：油罐车品牌监测"></div>' +
         '<div class="form-group"><label class="form-label">关键词（每行一个）</label><textarea class="form-input" id="monTaskKeywords" rows="4" style="resize:vertical" placeholder="油罐车选购&#10;危险品运输车&#10;槽罐车厂家"></textarea></div>' +
         '<div class="form-group"><label class="form-label">品牌名（每行一个）</label><textarea class="form-input" id="monTaskBrands" rows="3" style="resize:vertical" placeholder="同威&#10;湖北随州同威"></textarea></div>' +
-        '<div class="form-group"><label class="form-label">监测平台</label><div style="display:flex;gap:16px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" value="deepseek" checked> DeepSeek (API)</label><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" value="doubao" checked> 豆包 (Playwright)</label></div></div>' +
+        '<div class="form-group"><label class="form-label">监测平台 (11个)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="deepseek" checked> 🤖 DeepSeek</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="doubao" checked> 🫧 豆包</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="wenxin"> 🔵 文心一言</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="qianwen"> 🟣 千问</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="kimi"> 🌙 Kimi</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="xunfei"> 🔥 讯飞星火</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="kua_ke"> ⚡ 夸克AI</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="baidu_ai"> 🔴 百度AI</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="douyin_ai"> 🎵 抖音AI</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="nami_ai"> 💎 纳米AI</label>' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" value="yuanbao"> 🟡 腾讯元宝</label>' +
+          '</div></div>' +
         '<div class="form-group"><label class="form-label">监测频率</label><select class="form-input" id="monTaskFreq"><option value="daily">每天</option><option value="hourly">每小时</option><option value="weekly">每周</option></select></div>' +
       '</div>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #e5e7eb"><button class="btn btn-secondary" onclick="document.getElementById(\'monModal\').remove()">取消</button><button class="btn btn-primary" id="monTaskCreateBtn">创建</button></div>' +

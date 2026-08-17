@@ -81,6 +81,8 @@ body {
 .btn-primary { background: var(--accent); color: white; }
 .btn-primary:hover { background: var(--accent-hover); }
 .btn-secondary { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); }
+.btn-sm { padding: 5px 12px; font-size: 12px; border-radius: 5px; }
+.btn-secondary:hover { background: var(--bg-hover); }
 .btn-success { background: var(--success); color: white; }
 .btn-danger { background: var(--danger); color: white; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }

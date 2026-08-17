@@ -641,6 +641,14 @@ class MonitorTaskScheduler:
                     "total_keywords_checked": today_total,
                     "platforms_active": len(active_platforms),
                     "change_from_yesterday": today_mentions - yesterday_mentions,
+                    "distillation_words": distillation_word_count,
+                    "phone_exposure": phone_exposure,
+                    "website_exposure": website_exposure,
+                    "positive_sentiment_rate": positive_ratio,
+                    "top1_ratio": top1_ratio,
+                    "top5_ratio": top5_ratio,
+                    "top10_ratio": top10_ratio,
+                    "top20_ratio": top20_ratio,
                 },
                 "overall": {
                     "total_keywords": dict(total_result_row)["total_keywords"] if total_result_row else 0,
@@ -649,14 +657,6 @@ class MonitorTaskScheduler:
                         {"name": p["platform"], "count": p["cnt"]}
                         for p in platform_dist_rows
                     ],
-                    "distillation_word_count": distillation_word_count,
-                    "phone_exposure": phone_exposure,
-                    "website_exposure": website_exposure,
-                    "positive_ratio": positive_ratio,
-                    "top1_ratio": top1_ratio,
-                    "top5_ratio": top5_ratio,
-                    "top10_ratio": top10_ratio,
-                    "top20_ratio": top20_ratio,
                 },
                 "trend": [
                     {"date": t["date"], "found": t["found"], "total": t["total"]}
@@ -666,7 +666,6 @@ class MonitorTaskScheduler:
                 "sentiment_distribution": sentiment_dist,
                 "sentiment_trend": sentiment_trend,
                 "top_rank_stats": top_stats,
-                "top_rank_dist": top_stats,
             }
         finally:
             conn.close()
