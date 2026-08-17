@@ -1,13 +1,16 @@
 ﻿import json
 import requests
 from pathlib import Path
-from config.settings import BASE_DIR, TEMPLATES_DIR, REGISTRY_PATH
+from config.settings import BASE_DIR, TEMPLATES_DIR, REGISTRY_PATH, get_llm_config
 
 
 class TemplateGenerator:
     def __init__(self, api_key: str):
         self.api_key = api_key
-        self.api_url = "https://api.deepseek.com/v1/chat/completions"
+        _cfg = get_llm_config()
+        self.api_url = _cfg["api_url"]
+        self.model = _cfg["model"]
+        self.provider = _cfg["provider"]
         self.templates_dir = TEMPLATES_DIR
 
     def generate(self, industry_name: str, sample_products: list, description: str = "") -> dict:
@@ -69,7 +72,7 @@ class TemplateGenerator:
                 self.api_url,
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json={
-                    "model": "deepseek-chat",
+                    "model": self.model,
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": 0.2,
                     "max_tokens": 4000,

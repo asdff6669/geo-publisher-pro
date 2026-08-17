@@ -23,20 +23,53 @@
                     <span class="nav-icon">🔍</span>
                     <span class="nav-text">收录监测</span>
                 </a>
+                <div class="nav-section-title">监测分析</div>
+                <a href="/monitor/distillation" class="nav-item">
+                    <span class="nav-icon">💧</span>
+                    <span class="nav-text">蒸馏词分析</span>
+                </a>
+                <a href="/monitor/exposure" class="nav-item">
+                    <span class="nav-icon">📡</span>
+                    <span class="nav-text">曝光统计</span>
+                </a>
+                <a href="/monitor/sentiment" class="nav-item">
+                    <span class="nav-icon">😊</span>
+                    <span class="nav-text">舆情分析</span>
+                </a>
+                <a href="/monitor/rankings" class="nav-item">
+                    <span class="nav-icon">🏆</span>
+                    <span class="nav-text">TOP排名</span>
+                </a>
             </nav>
         </aside>
 
         <main class="main-content">
             <header class="page-header">
-                <h1>AI收录监测仪表盘</h1>
+                <div>
+                    <h1>AI收录监测仪表盘</h1>
+                    <p class="page-subtitle">覆盖11大AI平台 · 实时监测品牌收录与排名</p>
+                </div>
                 <div class="header-actions">
+                    <button onclick="exportData()" class="btn btn-export">📥 导出数据</button>
+                    <button onclick="shareDashboard()" class="btn btn-share">🔗 分享</button>
                     <button onclick="showCreateTaskModal()" class="btn btn-primary">+ 新建监测任务</button>
                     <button onclick="refreshDashboard()" class="btn btn-secondary">刷新数据</button>
                 </div>
             </header>
 
-            <!-- 指标卡片 -->
-            <div class="stats-grid">
+            <!-- 11平台选择器 -->
+            <div class="card platform-selector-card">
+                <h3 class="card-title">AI平台选择</h3>
+                <div class="platform-selector" id="platform-selector">
+                    <div class="platform-chip active" data-platform="all">
+                        <span class="chip-icon">🌐</span>
+                        <span class="chip-text">全部平台</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 指标卡片 - 第一行 -->
+            <div class="stats-grid stats-grid-5">
                 <div class="stat-card">
                     <div class="stat-icon">📊</div>
                     <div class="stat-info">
@@ -46,47 +79,96 @@
                     <div class="stat-change" id="mentions-change"></div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-icon">🔑</div>
+                    <div class="stat-icon">💧</div>
                     <div class="stat-info">
-                        <div class="stat-value" id="found-keywords">0</div>
-                        <div class="stat-label">覆盖搜索词</div>
+                        <div class="stat-value" id="distillation-words">0</div>
+                        <div class="stat-label">蒸馏词数量</div>
                     </div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-icon">🤖</div>
+                    <div class="stat-icon">📞</div>
                     <div class="stat-info">
-                        <div class="stat-value" id="platforms-active">0</div>
-                        <div class="stat-label">监测平台数</div>
+                        <div class="stat-value" id="phone-exposure">0</div>
+                        <div class="stat-label">电话曝光次数</div>
                     </div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-icon">📈</div>
+                    <div class="stat-icon">🌐</div>
                     <div class="stat-info">
-                        <div class="stat-value" id="total-keywords">0</div>
-                        <div class="stat-label">累计搜索词</div>
+                        <div class="stat-value" id="website-exposure">0</div>
+                        <div class="stat-label">网站曝光次数</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">😊</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="positive-ratio">0%</div>
+                        <div class="stat-label">正向舆情占比</div>
                     </div>
                 </div>
             </div>
 
-            <!-- 平台分布 + 告警 -->
+            <!-- 指标卡片 - TOP排名 -->
+            <div class="stats-grid stats-grid-4">
+                <div class="stat-card stat-card-top">
+                    <div class="stat-icon">🥇</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="top1-ratio">0%</div>
+                        <div class="stat-label">TOP1 排名占比</div>
+                    </div>
+                </div>
+                <div class="stat-card stat-card-top">
+                    <div class="stat-icon">🥈</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="top5-ratio">0%</div>
+                        <div class="stat-label">TOP5 排名占比</div>
+                    </div>
+                </div>
+                <div class="stat-card stat-card-top">
+                    <div class="stat-icon">🥉</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="top10-ratio">0%</div>
+                        <div class="stat-label">TOP10 排名占比</div>
+                    </div>
+                </div>
+                <div class="stat-card stat-card-top">
+                    <div class="stat-icon">🏅</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="top20-ratio">0%</div>
+                        <div class="stat-label">TOP20 排名占比</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 平台分布 + TOP排名分布 -->
             <div class="row">
-                <div class="card col-8">
+                <div class="card col-6">
                     <h3 class="card-title">AI平台收录分布</h3>
-                    <div class="platform-list" id="platform-distribution"></div>
+                    <div class="chart-container chart-container-sm">
+                        <canvas id="platformDistChart"></canvas>
+                    </div>
                 </div>
-                <div class="card col-4">
-                    <h3 class="card-title">告警 <span class="alert-badge" id="alert-count">0</span></h3>
-                    <div class="alert-list" id="alert-list">
-                        <div class="empty-state">暂无告警</div>
+                <div class="card col-6">
+                    <h3 class="card-title">TOP排名分布</h3>
+                    <div class="chart-container chart-container-sm">
+                        <canvas id="topRankDistChart"></canvas>
                     </div>
                 </div>
             </div>
 
-            <!-- 趋势图 -->
-            <div class="card">
-                <h3 class="card-title">收录趋势（近30天）</h3>
-                <div class="chart-container">
-                    <canvas id="trendChart"></canvas>
+            <!-- 趋势图 + 舆情趋势 -->
+            <div class="row">
+                <div class="card col-6">
+                    <h3 class="card-title">收录趋势（近30天）</h3>
+                    <div class="chart-container">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+                <div class="card col-6">
+                    <h3 class="card-title">舆情趋势</h3>
+                    <div class="chart-container">
+                        <canvas id="sentimentTrendChart"></canvas>
+                    </div>
                 </div>
             </div>
 
@@ -149,14 +231,9 @@
                     <textarea id="task-brands" rows="3" placeholder="同威&#10;湖北随州同威"></textarea>
                 </div>
                 <div class="form-group">
-                    <label>监测平台</label>
-                    <div class="checkbox-group">
-                        <label class="checkbox-label">
-                            <input type="checkbox" value="deepseek" checked> DeepSeek (API)
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" value="doubao" checked> 豆包 (Playwright)
-                        </label>
+                    <label>监测平台（可多选）</label>
+                    <div class="checkbox-group checkbox-group-grid" id="task-platforms">
+                        <!-- dynamically filled -->
                     </div>
                 </div>
                 <div class="form-group">
@@ -185,6 +262,67 @@
             <div class="modal-body" id="run-result-body"></div>
             <div class="modal-footer">
                 <button onclick="document.getElementById('run-result-modal').style.display='none'" class="btn btn-secondary">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 分享弹窗 -->
+    <div class="modal-overlay" id="share-modal" style="display:none">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>分享监测数据</h3>
+                <button onclick="document.getElementById('share-modal').style.display='none'" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>分享链接</label>
+                    <div class="share-link-box">
+                        <input type="text" id="share-link-input" readonly>
+                        <button onclick="copyShareLink()" class="btn btn-primary btn-sm">复制</button>
+                    </div>
+                </div>
+                <p class="share-tip">分享链接有效期7天，任何人可通过此链接查看监测数据。</p>
+            </div>
+            <div class="modal-footer">
+                <button onclick="document.getElementById('share-modal').style.display='none'" class="btn btn-secondary">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 导出弹窗 -->
+    <div class="modal-overlay" id="export-modal" style="display:none">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>导出监测数据</h3>
+                <button onclick="document.getElementById('export-modal').style.display='none'" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>导出格式</label>
+                    <div class="radio-group">
+                        <label class="radio-label">
+                            <input type="radio" name="export-format" value="csv" checked> CSV 格式
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" name="export-format" value="json"> JSON 格式
+                        </label>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>导出范围</label>
+                    <div class="radio-group">
+                        <label class="radio-label">
+                            <input type="radio" name="export-range" value="current" checked> 当前筛选数据
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" name="export-range" value="all"> 全部数据
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button onclick="document.getElementById('export-modal').style.display='none'" class="btn btn-secondary">取消</button>
+                <button onclick="doExport()" class="btn btn-primary">导出</button>
             </div>
         </div>
     </div>

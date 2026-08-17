@@ -13,6 +13,15 @@ from monitor.analyzer import CollectionAnalyzer
 from monitor.alerter import Alerter
 from monitor.collectors.deepseek import DeepSeekCollector
 from monitor.collectors.doubao import DoubaoCollector
+from monitor.collectors.wenxin import WenxinCollector
+from monitor.collectors.qianwen import QianwenCollector
+from monitor.collectors.kimi import KimiCollector
+from monitor.collectors.xunfei import XunfeiCollector
+from monitor.collectors.kua_ke import KuaKeCollector
+from monitor.collectors.baidu_ai import BaiduAICollector
+from monitor.collectors.douyin_ai import DouyinAICollector
+from monitor.collectors.nami_ai import NamiAICollector
+from monitor.collectors.yuanbao import YuanbaoCollector
 
 logger = logging.getLogger(__name__)
 
@@ -23,20 +32,36 @@ FREQUENCY_INTERVALS = {
     "weekly": timedelta(days=7),
 }
 
+# 所有采集器类的映射
+COLLECTOR_MAPPING = {
+    "deepseek": DeepSeekCollector,
+    "doubao": DoubaoCollector,
+    "wenxin": WenxinCollector,
+    "qianwen": QianwenCollector,
+    "kimi": KimiCollector,
+    "xunfei": XunfeiCollector,
+    "kua_ke": KuaKeCollector,
+    "baidu_ai": BaiduAICollector,
+    "douyin_ai": DouyinAICollector,
+    "nami_ai": NamiAICollector,
+    "yuanbao": YuanbaoCollector,
+}
+
 
 class GeoMonitorEngine:
 
     def __init__(self):
         self.collectors = {}
         self.analyzer = CollectionAnalyzer()
-        try:
-            self.collectors["deepseek"] = DeepSeekCollector()
-        except Exception as e:
-            logger.warning(f"Failed to init DeepSeek collector: {e}")
-        try:
-            self.collectors["doubao"] = DoubaoCollector()
-        except Exception as e:
-            logger.warning(f"Failed to init Doubao collector: {e}")
+        # 自动初始化所有已配置的采集器
+        for platform_id, platform_info in MONITOR_PLATFORMS.items():
+            try:
+                collector_class = COLLECTOR_MAPPING.get(platform_id)
+                if collector_class:
+                    self.collectors[platform_id] = collector_class()
+                    logger.info(f"Initialized {platform_id} collector ({platform_info['name']})")
+            except Exception as e:
+                logger.warning(f"Failed to init {platform_id} collector: {e}")
 
     async def search_and_detect(
         self, keyword: str, brand: str, platform: str, extra_keywords: Optional[List[str]] = None
@@ -60,6 +85,12 @@ class GeoMonitorEngine:
             "content_snippet": analysis.content_snippet,
             "latency_ms": response.get("latency_ms", 0),
             "source": response.get("source", "unknown"),
+            "sentiment": analysis.sentiment,
+            "sentiment_score": analysis.sentiment_score,
+            "phone_exposure": analysis.phone_exposure,
+            "website_exposure": analysis.website_exposure,
+            "distillation_words": analysis.distillation_words,
+            "top_rank": analysis.top_rank,
         }
 
     async def search_and_detect_multi_brand(
@@ -94,6 +125,12 @@ class GeoMonitorEngine:
                 "content_snippet": analysis.content_snippet,
                 "latency_ms": response.get("latency_ms", 0),
                 "source": response.get("source", "unknown"),
+                "sentiment": analysis.sentiment,
+                "sentiment_score": analysis.sentiment_score,
+                "phone_exposure": analysis.phone_exposure,
+                "website_exposure": analysis.website_exposure,
+                "distillation_words": analysis.distillation_words,
+                "top_rank": analysis.top_rank,
             })
         return results
 
@@ -285,13 +322,16 @@ class MonitorTaskScheduler:
             conn.close()
 
     def _save_result(self, result: dict):
+        """保存监测结果到数据库，包括情感、曝光、蒸馏词、TOP排名等新数据"""
         conn = get_monitor_db()
         try:
+            # 保存主结果
             conn.execute(
                 """INSERT INTO monitor_results
                    (task_id, platform, keyword, brand, found, mention_count, mentions,
-                    citation_quality, rank_position, content_snippet, search_time, response_time_ms)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    citation_quality, rank_position, content_snippet, search_time, response_time_ms,
+                    sentiment, sentiment_score)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     result.get("task_id", ""),
                     result.get("platform", ""),
@@ -305,8 +345,88 @@ class MonitorTaskScheduler:
                     result.get("content_snippet", ""),
                     result.get("search_time", datetime.now().isoformat()),
                     result.get("latency_ms", 0),
+                    result.get("sentiment", "neutral"),
+                    result.get("sentiment_score", 0.0),
                 ),
             )
+
+            # 保存情感分析结果
+            if result.get("found"):
+                conn.execute(
+                    """INSERT INTO monitor_sentiment
+                       (task_id, platform, keyword, brand, sentiment, sentiment_score, search_time)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        result.get("task_id", ""),
+                        result.get("platform", ""),
+                        result.get("keyword", ""),
+                        result.get("brand", ""),
+                        result.get("sentiment", "neutral"),
+                        result.get("sentiment_score", 0.0),
+                        result.get("search_time", datetime.now().isoformat()),
+                    ),
+                )
+
+                # 保存曝光度数据
+                conn.execute(
+                    """INSERT INTO monitor_exposure_stats
+                       (task_id, platform, keyword, brand, phone_exposure, website_exposure, search_time)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        result.get("task_id", ""),
+                        result.get("platform", ""),
+                        result.get("keyword", ""),
+                        result.get("brand", ""),
+                        1 if result.get("phone_exposure") else 0,
+                        1 if result.get("website_exposure") else 0,
+                        result.get("search_time", datetime.now().isoformat()),
+                    ),
+                )
+
+                # 保存TOP排名数据
+                top_rank = result.get("top_rank", "")
+                if top_rank:
+                    rank_data = {
+                        "top1": 1 if top_rank == "TOP1" else 0,
+                        "top2": 1 if top_rank == "TOP2" else 0,
+                        "top3": 1 if top_rank == "TOP3" else 0,
+                        "top4": 1 if top_rank == "TOP4" else 0,
+                        "top5": 1 if top_rank == "TOP5" else 0,
+                        "top10": 1 if top_rank == "TOP10" else 0,
+                        "top20": 1 if top_rank == "TOP20" else 0,
+                    }
+                    conn.execute(
+                        """INSERT INTO monitor_top_rankings
+                           (task_id, platform, keyword, brand, top1, top2, top3, top4, top5, top10, top20, search_time)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            result.get("task_id", ""),
+                            result.get("platform", ""),
+                            result.get("keyword", ""),
+                            result.get("brand", ""),
+                            rank_data["top1"], rank_data["top2"], rank_data["top3"],
+                            rank_data["top4"], rank_data["top5"], rank_data["top10"],
+                            rank_data["top20"],
+                            result.get("search_time", datetime.now().isoformat()),
+                        ),
+                    )
+
+                # 保存蒸馏词
+                for word in result.get("distillation_words", []):
+                    conn.execute(
+                        """INSERT INTO monitor_distillation_words
+                           (task_id, platform, keyword, distillation_word, mention_count, first_seen, last_seen)
+                           VALUES (?, ?, ?, ?, 1, ?, ?)""",
+                        (
+                            result.get("task_id", ""),
+                            result.get("platform", ""),
+                            result.get("keyword", ""),
+                            word,
+                            result.get("search_time", datetime.now().isoformat()),
+                            result.get("search_time", datetime.now().isoformat()),
+                        ),
+                    )
+
             conn.commit()
         finally:
             conn.close()
@@ -454,6 +574,66 @@ class MonitorTaskScheduler:
                 d["mentions"] = json.loads(d.get("mentions", "[]"))
                 recent_list.append(d)
 
+            # 情感统计
+            sentiment_rows = conn.execute(
+                "SELECT sentiment, COUNT(*) as cnt FROM monitor_sentiment WHERE task_id IN (SELECT id FROM monitor_tasks WHERE status = 'active') GROUP BY sentiment"
+            ).fetchall()
+            sentiment_dist = {r["sentiment"]: r["cnt"] for r in sentiment_rows}
+            total_sentiment = sum(sentiment_dist.values()) or 1
+            positive_ratio = round((sentiment_dist.get("positive", 0) / total_sentiment) * 100, 1)
+
+            # 情感趋势（近30天）
+            sentiment_trend_rows = conn.execute(
+                """SELECT date(search_time) as dt,
+                     SUM(CASE WHEN sentiment='positive' THEN 1 ELSE 0 END) as positive,
+                     SUM(CASE WHEN sentiment='neutral' THEN 1 ELSE 0 END) as neutral,
+                     SUM(CASE WHEN sentiment='negative' THEN 1 ELSE 0 END) as negative
+                   FROM monitor_sentiment
+                   WHERE search_time >= ?
+                   GROUP BY dt ORDER BY dt""",
+                (thirty_days_ago,),
+            ).fetchall()
+            sentiment_trend = [
+                {"date": r["dt"], "positive": r["positive"], "neutral": r["neutral"], "negative": r["negative"]}
+                for r in sentiment_trend_rows
+            ]
+
+            # TOP排名统计
+            top_rows = conn.execute(
+                """SELECT
+                     SUM(top1) as top1, SUM(top2) as top2, SUM(top3) as top3,
+                     SUM(top4) as top4, SUM(top5) as top5, SUM(top10) as top10,
+                     SUM(top20) as top20
+                   FROM monitor_top_rankings"""
+            ).fetchone()
+            top_stats = {
+                "top1": top_rows["top1"] or 0,
+                "top2": top_rows["top2"] or 0,
+                "top3": top_rows["top3"] or 0,
+                "top4": top_rows["top4"] or 0,
+                "top5": top_rows["top5"] or 0,
+                "top10": top_rows["top10"] or 0,
+                "top20": top_rows["top20"] or 0,
+            }
+            total_top = sum(top_stats.values()) or 1
+            top1_ratio = round((top_stats["top1"] / total_top) * 100, 1)
+            top5_ratio = round(((top_stats["top1"] + top_stats["top5"]) / total_top) * 100, 1)
+            top10_ratio = round(((top_stats["top1"] + top_stats["top5"] + top_stats["top10"]) / total_top) * 100, 1)
+            top20_ratio = round(((top_stats["top1"] + top_stats["top5"] + top_stats["top10"] + top_stats["top20"]) / total_top) * 100, 1)
+
+            # 蒸馏词统计
+            distillation_count_row = conn.execute(
+                "SELECT COUNT(*) as cnt FROM monitor_distillation_words"
+            ).fetchone()
+            distillation_word_count = distillation_count_row["cnt"] if distillation_count_row else 0
+
+            # 曝光统计
+            exposure_rows = conn.execute(
+                "SELECT SUM(phone_exposure) as phone, SUM(website_exposure) as website FROM monitor_exposure_stats"
+            ).fetchone()
+            phone_exposure = exposure_rows["phone"] or 0
+            website_exposure = exposure_rows["website"] or 0
+
             return {
                 "today": {
                     "total_mentions": today_mentions,
@@ -469,12 +649,24 @@ class MonitorTaskScheduler:
                         {"name": p["platform"], "count": p["cnt"]}
                         for p in platform_dist_rows
                     ],
+                    "distillation_word_count": distillation_word_count,
+                    "phone_exposure": phone_exposure,
+                    "website_exposure": website_exposure,
+                    "positive_ratio": positive_ratio,
+                    "top1_ratio": top1_ratio,
+                    "top5_ratio": top5_ratio,
+                    "top10_ratio": top10_ratio,
+                    "top20_ratio": top20_ratio,
                 },
                 "trend": [
                     {"date": t["date"], "found": t["found"], "total": t["total"]}
                     for t in trend_rows
                 ],
                 "recent_results": recent_list,
+                "sentiment_distribution": sentiment_dist,
+                "sentiment_trend": sentiment_trend,
+                "top_rank_stats": top_stats,
+                "top_rank_dist": top_stats,
             }
         finally:
             conn.close()

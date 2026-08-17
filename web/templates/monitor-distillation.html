@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>蒸馏词分析 - GEO收录监测</title>
+    <link rel="stylesheet" href="/static/css/monitor.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="monitor-layout">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>GEO Publisher</h2>
+                <span class="badge">收录监测</span>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="/" class="nav-item">
+                    <span class="nav-icon">📝</span>
+                    <span class="nav-text">内容管理</span>
+                </a>
+                <a href="/monitor/page" class="nav-item">
+                    <span class="nav-icon">🔍</span>
+                    <span class="nav-text">收录监测</span>
+                </a>
+                <div class="nav-section-title">监测分析</div>
+                <a href="/monitor/distillation" class="nav-item active">
+                    <span class="nav-icon">💧</span>
+                    <span class="nav-text">蒸馏词分析</span>
+                </a>
+                <a href="/monitor/exposure" class="nav-item">
+                    <span class="nav-icon">📡</span>
+                    <span class="nav-text">曝光统计</span>
+                </a>
+                <a href="/monitor/sentiment" class="nav-item">
+                    <span class="nav-icon">😊</span>
+                    <span class="nav-text">舆情分析</span>
+                </a>
+                <a href="/monitor/rankings" class="nav-item">
+                    <span class="nav-icon">🏆</span>
+                    <span class="nav-text">TOP排名</span>
+                </a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <h1>蒸馏词分析</h1>
+                    <p class="page-subtitle">AI描述品牌的关键短语统计与趋势</p>
+                </div>
+                <div class="header-actions">
+                    <button onclick="exportData()" class="btn btn-export">📥 导出</button>
+                    <button onclick="refreshData()" class="btn btn-secondary">刷新</button>
+                </div>
+            </header>
+
+            <!-- Summary Cards -->
+            <div class="stats-grid stats-grid-4">
+                <div class="stat-card">
+                    <div class="stat-icon">💧</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="total-distillations">0</div>
+                        <div class="stat-label">蒸馏词总数</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📊</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="total-mentions">0</div>
+                        <div class="stat-label">提及总次数</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🔑</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="unique-keywords">0</div>
+                        <div class="stat-label">关联关键词</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🤖</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="active-platforms">0</div>
+                        <div class="stat-label">活跃平台数</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="card">
+                <h3 class="card-title">筛选条件</h3>
+                <div class="filter-bar">
+                    <select id="filter-platform">
+                        <option value="">全部平台</option>
+                    </select>
+                    <select id="filter-keyword">
+                        <option value="">全部关键词</option>
+                    </select>
+                    <div class="date-range-bar" style="margin-bottom:0">
+                        <label>从</label>
+                        <input type="date" id="filter-start-date">
+                        <label>至</label>
+                        <input type="date" id="filter-end-date">
+                    </div>
+                    <button onclick="applyFilters()" class="btn btn-primary btn-sm">筛选</button>
+                    <button onclick="resetFilters()" class="btn btn-secondary btn-sm">重置</button>
+                </div>
+            </div>
+
+            <!-- Trend Chart -->
+            <div class="card">
+                <h3 class="card-title">蒸馏词趋势</h3>
+                <div class="chart-container">
+                    <canvas id="distillationTrendChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Data Table -->
+            <div class="card">
+                <h3 class="card-title">蒸馏词详情</h3>
+                <div class="table-wrapper">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>蒸馏词</th>
+                                <th>关联关键词</th>
+                                <th>平台</th>
+                                <th>提及次数</th>
+                                <th>首次出现</th>
+                                <th>最近出现</th>
+                            </tr>
+                        </thead>
+                        <tbody id="distillation-table">
+                            <tr><td colspan="6" class="empty-state">暂无数据</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="distillation-pagination"></div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/js/monitor-distillation.js"></script>
+</body>
+</html>

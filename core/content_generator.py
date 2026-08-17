@@ -8,8 +8,28 @@ import requests
 
 from .knowledge_base import KnowledgeBase
 from .quality_evaluator import GEOQualityEvaluator
+from config.settings import MIN_QUALITY_SCORE, MAX_GENERATION_ATTEMPTS, get_llm_config
 
 logger = logging.getLogger(__name__)
+
+
+class QualityBelowThreshold(Exception):
+    """当所有重写均未达到 MIN_QUALITY_SCORE 时抛出。"""
+
+    def __init__(self, score=None, min_score=None, attempts=None, reason=None,
+                 weak_dimensions=None, industry=None, keyword=None, platform=None,
+                 best_evaluation=None, best_content=None):
+        self.score = score
+        self.min_score = min_score
+        self.attempts = attempts
+        self.reason = reason or ''
+        self.weak_dimensions = weak_dimensions or []
+        self.industry = industry
+        self.keyword = keyword
+        self.platform = platform
+        self.best_evaluation = best_evaluation
+        self.best_content = best_content
+        super().__init__(self.reason or f'Quality score {score} below threshold {min_score}')
 
 
 class LLMError(Exception):
@@ -33,11 +53,14 @@ class PremiumContentGenerator:
         self.industry_id = industry_id
         self.kb = KnowledgeBase(industry_id)
         self.evaluator = GEOQualityEvaluator()
-        self.api_url = "https://api.deepseek.com/v1/chat/completions"
+        _cfg = get_llm_config()
+        self.api_url = _cfg["api_url"]
+        self.model = _cfg["model"]
+        self.provider = _cfg["provider"]
         self.industry_terms = self._load_industry_terms()
 
     def generate(self, keyword: str, platform: str, content_type: str = "product_guide",
-                 min_score: float = 0.85, max_attempts: int = 5) -> Dict:
+                 min_score: float = MIN_QUALITY_SCORE, max_attempts: int = MAX_GENERATION_ATTEMPTS) -> Dict:
         knowledge_text = self.kb.export_for_generation()
         images_text = self.kb.get_all_images_for_generation()
         template = self.kb.template
@@ -123,15 +146,35 @@ class PremiumContentGenerator:
                 }
 
         if best_result is None:
-            return {
-                'success': False,
-                'pass': False,
-                'error': '内容生成失败：所有尝试均未产生有效结果',
-                'attempts': max_attempts,
-                'industry': self.industry_id
-            }
+            raise QualityBelowThreshold(
+                score=round(best_score, 4),
+                min_score=min_score,
+                attempts=max_attempts,
+                reason='所有尝试均未产生有效结果',
+                weak_dimensions=[],
+                industry=self.industry_id,
+                keyword=keyword,
+                platform=platform,
+            )
         # success 仅表示 API 调用本身成功；pass 才表示质量分数达标(>=min_score)
-        best_result['pass'] = best_score >= min_score
+        if best_score < min_score:
+            best_score_val = round(best_score, 4)
+            last_eval = best_result.get('evaluation', {}) or {}
+            weak_dims = last_eval.get('weak_dimensions') or []
+            reason = last_eval.get('reason') or f'最佳得分{best_score_val}低于阈值{min_score}'
+            raise QualityBelowThreshold(
+                score=best_score_val,
+                min_score=min_score,
+                attempts=max_attempts,
+                reason=reason,
+                weak_dimensions=weak_dims,
+                industry=self.industry_id,
+                keyword=keyword,
+                platform=platform,
+                best_evaluation=last_eval,
+                best_content=best_result.get('content'),
+            )
+        best_result['pass'] = True
         best_result.setdefault('industry', self.industry_id)
         return best_result
 
@@ -297,13 +340,13 @@ class PremiumContentGenerator:
         return rules.get(platform, '通用格式')
 
     def _call_llm(self, prompt: str) -> str:
-        """调用 DeepSeek API；失败时抛出带类型的异常，供上层区分鉴权/限流/超时。"""
+        """调用 LLM API（TokenHub GLM-5.2 或 DeepSeek）；失败时抛出带类型的异常，供上层区分鉴权/限流/超时。"""
         try:
             response = requests.post(
                 self.api_url,
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json={
-                    "model": "deepseek-chat",
+                    "model": self.model,
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": 0.3,
                     "max_tokens": 6000,
@@ -396,20 +439,21 @@ class PremiumContentGenerator:
 
 
     def generate_html(self, keyword: str, platform: str, content_type: str = "product_guide",
-                      theme: str = "wechat", min_score: float = 0.85, max_attempts: int = 5) -> Dict:
+                      theme: str = "wechat", min_score: float = MIN_QUALITY_SCORE,
+                      max_attempts: int = MAX_GENERATION_ATTEMPTS) -> Dict:
         """Generate article with professional HTML styling."""
         from .templates import ArticleTemplate
-        
+
         # Generate the content first
         result = self.generate(keyword, platform, content_type, min_score, max_attempts)
-        
+
         if not result or not result.get('success'):
             return result
-        
+
         # Convert to HTML
         content_data = result['content']
         html = ArticleTemplate.render_article(content_data, theme, platform)
-        
+
         result['html'] = html
         return result
 

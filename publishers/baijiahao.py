@@ -20,8 +20,9 @@ UPLOADS_DIR = DATA_DIR / "uploads"
 # --- 2025 新版编辑器（/builder/rc/edit?type=news）实测确认 ---
 # 标题：Lexical 富文本框（contenteditable div），外层 .input-box 带 data-testid="news-title-input"
 SEL_TITLE_INPUT = '.input-box[data-testid="news-title-input"] [contenteditable="true"]'
-# 正文：UEditor，真实编辑区在 iframe#ueditor_0 内的 body（contenteditable=true, class="view news-editor-pc"）
-SEL_EDITOR_IFRAME = 'iframe#ueditor_0'
+# 正文：新版编辑器为 contenteditable div（class 含 FeEditorApp-），不再是 iframe
+SEL_EDITOR_IFRAME = None
+SEL_EDITOR_DIV = 'div[class*="FeEditorApp-"][contenteditable="true"]'
 SEL_EDITOR_BODY = 'body'
 SEL_PUBLISH_BUTTON = 'button.cheetah-btn-primary:has-text("发布")'
 SEL_DRAFT_BUTTON = 'button:has-text("存草稿")'
@@ -284,7 +285,7 @@ class BaijiahaoPublisher:
             return result
 
     def _wait_editor_ready(self, page, timeout: int = 90) -> bool:
-        """轮询等待新版编辑器真正渲染完成（标题容器有实际尺寸，且正文 iframe 就位）。
+        """轮询等待新版编辑器真正渲染完成（标题容器有实际尺寸，且正文编辑 div 就位）。
 
         新版编辑器为重型 SPA，headless 下编辑区平均需 40 秒渲染；DOM attached 时
         元素尺寸为 0x0，不能用 visible/attached 判定。期间顺手关闭功能介绍弹窗。
@@ -303,8 +304,8 @@ class BaijiahaoPublisher:
                     if (!b) return false;
                     const r = b.getBoundingClientRect();
                     if (r.width < 100 || r.height < 10) return false;
-                    const ifr = document.querySelector('iframe#ueditor_0');
-                    return !!ifr;
+                    const ed = document.querySelector('div[class*="FeEditorApp-"][contenteditable="true"]');
+                    return !!ed;
                 }""")
                 if ready:
                     return True
@@ -450,20 +451,21 @@ class BaijiahaoPublisher:
         return image_map
 
     def _fill_content_with_images(self, page, content: str, image_map: Dict[str, str]):
-        # 新版正文为 UEditor，编辑区在 iframe#ueditor_0 内的 body（contenteditable）
-        # UEditor 内部初始化也滞后于外层渲染，轮询等 iframe 内 body 变为 contenteditable
-        editor = page.frame_locator(SEL_EDITOR_IFRAME).locator(SEL_EDITOR_BODY).first
+        # 新版编辑器为 contenteditable div（class 含 FeEditorApp-），不再是 iframe
+        editor = page.locator(SEL_EDITOR_DIV).first
         ce_ready = False
-        for _ in range(20):
+        for _ in range(30):
             try:
-                if page.frame_locator(SEL_EDITOR_IFRAME).locator('[contenteditable="true"]').count() > 0:
-                    ce_ready = True
-                    break
+                if page.locator(SEL_EDITOR_DIV).count() > 0:
+                    ce_attr = page.locator(SEL_EDITOR_DIV).first.get_attribute('contenteditable')
+                    if ce_attr == 'true':
+                        ce_ready = True
+                        break
             except Exception:
                 pass
             time.sleep(1.5)
         if not ce_ready:
-            print("警告：UEditor 正文编辑区 contenteditable 未就绪，仍尝试直接点击 body")
+            print("警告：正文编辑区 contenteditable 未就绪，仍尝试直接点击")
         try:
             editor.wait_for(state='attached', timeout=20000)
         except Exception:
@@ -474,6 +476,12 @@ class BaijiahaoPublisher:
             pass
         time.sleep(0.3)
 
+        # 使用 JS 直接插入内容（React 编辑器对模拟键盘不敏感时更可靠）
+        self._insert_content_via_js(page, content, image_map)
+
+    def _insert_content_via_js(self, page, content: str, image_map: Dict[str, str]):
+        """通过 JS execCommand 插入内容，兼容 React 富文本编辑器"""
+        # 将 markdown 转为纯文本段落
         parts = re.split(r'(!\[[^\]]*\]\([^)]+\))', content)
         for part in parts:
             part = part.strip()
@@ -485,10 +493,13 @@ class BaijiahaoPublisher:
                 url = img_match.group(2)
                 if url in image_map:
                     self._insert_image_inline(page, image_map[url], alt_text)
-                    # 图片插入后焦点回到正文 iframe 末尾
+                    editor = page.locator(SEL_EDITOR_DIV).first
                     editor.click()
                 else:
-                    editor.press_sequentially(alt_text, delay=10)
+                    page.evaluate("""(txt) => {
+                        const ed = document.querySelector('div[class*="FeEditorApp-"][contenteditable="true"]');
+                        if (ed) { ed.focus(); document.execCommand('insertText', false, txt); }
+                    }""", alt_text)
                 time.sleep(0.5)
             else:
                 paragraphs = part.split('\n\n')
@@ -496,27 +507,22 @@ class BaijiahaoPublisher:
                     para = para.strip()
                     if not para:
                         continue
-                    if para.startswith('# '):
-                        page.keyboard.press('Control+Alt+1')
-                        editor.press_sequentially(para[2:], delay=10)
-                    elif para.startswith('## '):
-                        page.keyboard.press('Control+Alt+2')
-                        editor.press_sequentially(para[3:], delay=10)
-                    elif para.startswith('### '):
-                        page.keyboard.press('Control+Alt+3')
-                        editor.press_sequentially(para[4:], delay=10)
-                    elif '|' in para:
-                        self._insert_table(page, para)
-                    elif para.startswith('- ') or para.startswith('* '):
-                        page.keyboard.press('Control+Shift+8')
-                        editor.press_sequentially(para[2:], delay=10)
-                    elif re.match(r'^\d+\. ', para):
-                        page.keyboard.press('Control+Shift+7')
-                        editor.press_sequentially(re.sub(r'^\d+\. ', '', para), delay=10)
-                    else:
-                        editor.press_sequentially(para, delay=10)
-                    page.keyboard.press('Enter')
-                    time.sleep(0.3)
+                    # 去除 markdown 标记
+                    clean = re.sub(r'^#{1,3}\s+', '', para)
+                    clean = re.sub(r'^[-*]\s+', '', clean)
+                    clean = re.sub(r'^\d+\.\s+', '', clean)
+                    # 用 execCommand 插入文本
+                    page.evaluate("""(txt) => {
+                        const ed = document.querySelector('div[class*="FeEditorApp-"][contenteditable="true"]');
+                        if (ed) { ed.focus(); document.execCommand('insertText', false, txt); }
+                    }""", clean)
+                    # 插入换行
+                    page.evaluate("""() => {
+                        const ed = document.querySelector('div[class*="FeEditorApp-"][contenteditable="true"]');
+                        if (ed) { ed.focus(); document.execCommand('insertParagraph', false); }
+                    }""")
+                    time.sleep(0.2)
+
 
     def _insert_image_inline(self, page, image_path: str, alt_text: str = ""):
         try:

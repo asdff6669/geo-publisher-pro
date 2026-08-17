@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>舆情分析 - GEO收录监测</title>
+    <link rel="stylesheet" href="/static/css/monitor.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="monitor-layout">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>GEO Publisher</h2>
+                <span class="badge">收录监测</span>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="/" class="nav-item">
+                    <span class="nav-icon">📝</span>
+                    <span class="nav-text">内容管理</span>
+                </a>
+                <a href="/monitor/page" class="nav-item">
+                    <span class="nav-icon">🔍</span>
+                    <span class="nav-text">收录监测</span>
+                </a>
+                <div class="nav-section-title">监测分析</div>
+                <a href="/monitor/distillation" class="nav-item">
+                    <span class="nav-icon">💧</span>
+                    <span class="nav-text">蒸馏词分析</span>
+                </a>
+                <a href="/monitor/exposure" class="nav-item">
+                    <span class="nav-icon">📡</span>
+                    <span class="nav-text">曝光统计</span>
+                </a>
+                <a href="/monitor/sentiment" class="nav-item active">
+                    <span class="nav-icon">😊</span>
+                    <span class="nav-text">舆情分析</span>
+                </a>
+                <a href="/monitor/rankings" class="nav-item">
+                    <span class="nav-icon">🏆</span>
+                    <span class="nav-text">TOP排名</span>
+                </a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <h1>舆情分析</h1>
+                    <p class="page-subtitle">品牌AI收录内容的正负面情感分析</p>
+                </div>
+                <div class="header-actions">
+                    <button onclick="exportData()" class="btn btn-export">📥 导出</button>
+                    <button onclick="refreshData()" class="btn btn-secondary">刷新</button>
+                </div>
+            </header>
+
+            <!-- Summary Cards -->
+            <div class="stats-grid stats-grid-4">
+                <div class="stat-card">
+                    <div class="stat-icon">😊</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="positive-count">0</div>
+                        <div class="stat-label">正向舆情</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">😐</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="neutral-count">0</div>
+                        <div class="stat-label">中性舆情</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">😞</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="negative-count">0</div>
+                        <div class="stat-label">负向舆情</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📈</div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="positive-ratio">0%</div>
+                        <div class="stat-label">正向舆情占比</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="card">
+                <h3 class="card-title">筛选条件</h3>
+                <div class="filter-bar">
+                    <select id="filter-platform">
+                        <option value="">全部平台</option>
+                    </select>
+                    <select id="filter-sentiment">
+                        <option value="">全部情感</option>
+                        <option value="positive">正向</option>
+                        <option value="neutral">中性</option>
+                        <option value="negative">负向</option>
+                    </select>
+                    <div class="date-range-bar" style="margin-bottom:0">
+                        <label>从</label>
+                        <input type="date" id="filter-start-date">
+                        <label>至</label>
+                        <input type="date" id="filter-end-date">
+                    </div>
+                    <button onclick="applyFilters()" class="btn btn-primary btn-sm">筛选</button>
+                    <button onclick="resetFilters()" class="btn btn-secondary btn-sm">重置</button>
+                </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div class="row">
+                <div class="card col-6">
+                    <h3 class="card-title">舆情分布</h3>
+                    <div class="chart-container">
+                        <canvas id="sentimentPieChart"></canvas>
+                    </div>
+                </div>
+                <div class="card col-6">
+                    <h3 class="card-title">舆情趋势</h3>
+                    <div class="chart-container">
+                        <canvas id="sentimentTrendChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Platform Comparison -->
+            <div class="card">
+                <h3 class="card-title">平台舆情对比</h3>
+                <div class="chart-container">
+                    <canvas id="platformSentimentChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Data Table -->
+            <div class="card">
+                <h3 class="card-title">舆情详情</h3>
+                <div class="table-wrapper">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>关键词</th>
+                                <th>品牌</th>
+                                <th>平台</th>
+                                <th>情感</th>
+                                <th>情感分数</th>
+                                <th>检测时间</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sentiment-table">
+                            <tr><td colspan="6" class="empty-state">暂无数据</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="sentiment-pagination"></div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/js/monitor-sentiment.js"></script>
+</body>
+</html>

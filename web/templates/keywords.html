@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>关键词训练 - GEO 智能系统</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Navigation -->
+  <nav class="navbar">
+    <a href="#" class="navbar-brand">
+      <svg viewBox="0 0 28 28" fill="currentColor"><path d="M14 2L2 24h24L14 2zm0 6l8 14H6l8-14z"/></svg>
+      GEO 智能系统
+    </a>
+    <ul class="navbar-nav">
+      <li><a href="index.html">数据概览</a></li>
+      <li><a href="keywords.html" class="active">关键词训练</a></li>
+      <li><a href="competitors.html">竞品分析</a></li>
+      <li><a href="reports.html">报告中心</a></li>
+    </ul>
+    <div class="navbar-actions">
+      <button class="btn btn-primary btn-sm" onclick="openMiningModal()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        新建挖掘任务
+      </button>
+    </div>
+  </nav>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-section-title">功能模块</div>
+      <ul class="sidebar-menu">
+        <li><a href="#mining-form" class="active">⛏️ 关键词挖掘</a></li>
+        <li><a href="#expander">🌱 种子词扩展</a></li>
+        <li><a href="#library">📚 关键词库</a></li>
+        <li><a href="#training-status">📊 训练状态</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-section-title">分类筛选</div>
+      <ul class="sidebar-menu">
+        <li><a href="#" onclick="filterCategory('all'); return false;">全部类别 <span class="badge" style="background:#f3f4f6;color:#6b7280;">2,456</span></a></li>
+        <li><a href="#" onclick="filterCategory('brand'); return false;">品牌词 <span class="badge" style="background:#f3f4f6;color:#6b7280;">856</span></a></li>
+        <li><a href="#" onclick="filterCategory('product'); return false;">产品词 <span class="badge" style="background:#f3f4f6;color:#6b7280;">642</span></a></li>
+        <li><a href="#" onclick="filterCategory('industry'); return false;">行业词 <span class="badge" style="background:#f3f4f6;color:#6b7280;">498</span></a></li>
+        <li><a href="#" onclick="filterCategory('long-tail'); return false;">长尾词 <span class="badge" style="background:#f3f4f6;color:#6b7280;">460</span></a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main-layout">
+    <div class="page-header">
+      <h1>关键词训练</h1>
+      <p>智能挖掘、扩展和管理关键词库，提升内容策略效果</p>
+    </div>
+
+    <!-- Training Status Cards -->
+    <div class="keyword-status-grid" id="training-status">
+      <div class="keyword-status-card">
+        <div class="ks-title">关键词总量</div>
+        <div class="ks-value">2,456</div>
+        <div class="ks-sub">较上周 +128</div>
+      </div>
+      <div class="keyword-status-card">
+        <div class="ks-title">本月新增</div>
+        <div class="ks-value">386</div>
+        <div class="ks-sub">完成率 78%</div>
+      </div>
+      <div class="keyword-status-card">
+        <div class="ks-title">训练中任务</div>
+        <div class="ks-value">5</div>
+        <div class="ks-sub">预计 2 小时完成</div>
+      </div>
+      <div class="keyword-status-card">
+        <div class="ks-title">平均难度分</div>
+        <div class="ks-value">42.8</div>
+        <div class="ks-sub">中等难度</div>
+      </div>
+    </div>
+
+    <!-- Keyword Mining Form -->
+    <div class="card mb-24" id="mining-form">
+      <div class="card-header">
+        <h3>⛏️ 关键词挖掘</h3>
+        <button class="btn btn-outline btn-sm" onclick="resetForm()">重置</button>
+      </div>
+      <div class="card-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">行业领域 <span class="required">*</span></label>
+            <select class="form-select" id="industryInput">
+              <option value="">请选择行业</option>
+              <option value="tech">科技/互联网</option>
+              <option value="ecommerce">电商/零售</option>
+              <option value="finance">金融/保险</option>
+              <option value="education">教育/培训</option>
+              <option value="healthcare">医疗/健康</option>
+              <option value="realestate">房产/建筑</option>
+              <option value="travel">旅游/酒店</option>
+              <option value="food">餐饮/食品</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">产品类型 <span class="required">*</span></label>
+            <select class="form-select" id="productTypeInput">
+              <option value="">请选择产品类型</option>
+              <option value="saas">SaaS 软件</option>
+              <option value="app">移动应用</option>
+              <option value="physical">实体商品</option>
+              <option value="service">服务类产品</option>
+              <option value="content">内容/媒体</option>
+              <option value="platform">平台/市场</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">挖掘数量</label>
+            <select class="form-select" id="countInput">
+              <option value="50">50 个</option>
+              <option value="100" selected>100 个</option>
+              <option value="200">200 个</option>
+              <option value="500">500 个</option>
+              <option value="1000">1000 个</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">种子关键词</label>
+          <textarea class="form-textarea" id="seedKeywordsInput" placeholder="输入种子关键词，每行一个。例如：&#10;人工智能&#10;机器学习&#10;深度学习"></textarea>
+          <div class="form-hint">每行输入一个关键词，系统将基于种子词进行智能扩展</div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">数据来源</label>
+            <select class="form-select" id="dataSourceInput">
+              <option value="all">全部来源</option>
+              <option value="search">搜索引擎</option>
+              <option value="social">社交媒体</option>
+              <option value="forum">论坛社区</option>
+              <option value="ecommerce">电商平台</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">语言</label>
+            <select class="form-select" id="languageInput">
+              <option value="zh">中文</option>
+              <option value="en">英文</option>
+              <option value="both">中英双语</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">难度偏好</label>
+            <select class="form-select" id="difficultyInput">
+              <option value="all">不限</option>
+              <option value="easy">低难度 (0-33)</option>
+              <option value="medium">中难度 (34-66)</option>
+              <option value="hard">高难度 (67-100)</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex gap-8" style="margin-top: 8px;">
+          <button class="btn btn-primary" onclick="startMining()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            开始挖掘
+          </button>
+          <button class="btn btn-outline" onclick="saveAsTemplate()">保存为模板</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Seed Keyword Expander -->
+    <div class="card mb-24" id="expander">
+      <div class="card-header">
+        <h3>🌱 种子词扩展器</h3>
+        <span class="tag tag-blue">AI 驱动</span>
+      </div>
+      <div class="card-body">
+        <div class="form-group">
+          <label class="form-label">输入种子关键词</label>
+          <div class="flex gap-8">
+            <input type="text" class="form-input" id="expanderInput" placeholder="输入一个关键词，如：人工智能" style="flex: 1;">
+            <button class="btn btn-primary" onclick="expandKeywords()">扩展</button>
+          </div>
+        </div>
+        <div id="expanderResults" style="display: none;">
+          <div class="flex-between mb-8">
+            <span class="text-secondary">扩展结果</span>
+            <span class="text-tertiary" id="expanderCount">共 0 个</span>
+          </div>
+          <div id="expanderTags" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
+          <div class="mt-16 flex gap-8">
+            <button class="btn btn-outline btn-sm" onclick="addAllToLibrary()">全部加入词库</button>
+            <button class="btn btn-outline btn-sm" onclick="copyExpanderResults()">复制结果</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Keyword Library Table -->
+    <div class="card" id="library">
+      <div class="card-header">
+        <h3>📚 关键词库</h3>
+        <div class="flex gap-8">
+          <input type="text" class="form-input" placeholder="搜索关键词..." id="keywordSearch" style="width: 200px;" oninput="searchKeywords()">
+          <select class="form-select" style="width: 120px;" id="categoryFilter" onchange="filterKeywordTable()">
+            <option value="all">全部类别</option>
+            <option value="brand">品牌词</option>
+            <option value="product">产品词</option>
+            <option value="industry">行业词</option>
+            <option value="long-tail">长尾词</option>
+          </select>
+          <button class="btn btn-outline btn-sm" onclick="exportKeywords()">导出</button>
+        </div>
+      </div>
+      <div class="table-container" style="border: none;">
+        <table class="data-table" id="keywordTable">
+          <thead>
+            <tr>
+              <th>关键词</th>
+              <th>搜索量</th>
+              <th>趋势</th>
+              <th>难度</th>
+              <th>类别</th>
+              <th>训练状态</th>
+              <th>更新时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="keywordBody">
+            <tr>
+              <td><strong>人工智能解决方案</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">12,580</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 8.5%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-medium">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 58%"></div>
+                  </div>
+                  <span class="bar-label">中</span>
+                </div>
+              </td>
+              <td><span class="tag tag-blue">行业词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-15</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>企业AI平台</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">8,920</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 12.3%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-high">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 78%"></div>
+                  </div>
+                  <span class="bar-label">高</span>
+                </div>
+              </td>
+              <td><span class="tag tag-orange">产品词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-15</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>机器学习教程</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">6,450</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend down">↓ 2.1%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-low">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 28%"></div>
+                  </div>
+                  <span class="bar-label">低</span>
+                </div>
+              </td>
+              <td><span class="tag tag-gray">长尾词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-14</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>智能客服系统</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">5,780</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 15.7%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-medium">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 45%"></div>
+                  </div>
+                  <span class="bar-label">中</span>
+                </div>
+              </td>
+              <td><span class="tag tag-orange">产品词</span></td>
+              <td><span class="tag tag-orange">训练中</span></td>
+              <td class="text-tertiary">2026-08-16</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>AI写作工具</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">4,320</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 22.4%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-low">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 32%"></div>
+                  </div>
+                  <span class="bar-label">低</span>
+                </div>
+              </td>
+              <td><span class="tag tag-gray">长尾词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-15</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>深度学习框架</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">3,890</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend down">↓ 1.5%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-high">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 72%"></div>
+                  </div>
+                  <span class="bar-label">高</span>
+                </div>
+              </td>
+              <td><span class="tag tag-blue">行业词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-14</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>AI绘画生成器</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">3,250</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 35.8%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-low">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 22%"></div>
+                  </div>
+                  <span class="bar-label">低</span>
+                </div>
+              </td>
+              <td><span class="tag tag-gray">长尾词</span></td>
+              <td><span class="tag tag-red">待训练</span></td>
+              <td class="text-tertiary">2026-08-16</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>智能数据分析平台</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">2,980</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 6.2%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-medium">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 52%"></div>
+                  </div>
+                  <span class="bar-label">中</span>
+                </div>
+              </td>
+              <td><span class="tag tag-orange">产品词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-15</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>AI语音助手</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">2,640</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend down">↓ 3.8%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-high">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 68%"></div>
+                  </div>
+                  <span class="bar-label">高</span>
+                </div>
+              </td>
+              <td><span class="tag tag-blue">行业词</span></td>
+              <td><span class="tag tag-green">已训练</span></td>
+              <td class="text-tertiary">2026-08-14</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>自动化办公系统</strong></td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-value">2,180</span>
+                </div>
+              </td>
+              <td>
+                <div class="volume-indicator">
+                  <span class="vol-trend up">↑ 9.1%</span>
+                </div>
+              </td>
+              <td>
+                <div class="difficulty-bar difficulty-medium">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="width: 42%"></div>
+                  </div>
+                  <span class="bar-label">中</span>
+                </div>
+              </td>
+              <td><span class="tag tag-orange">产品词</span></td>
+              <td><span class="tag tag-orange">训练中</span></td>
+              <td class="text-tertiary">2026-08-16</td>
+              <td>
+                <div class="flex gap-4">
+                  <button class="btn btn-outline btn-sm">编辑</button>
+                  <button class="btn btn-outline btn-sm">删除</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pagination" id="keywordPagination"></div>
+    </div>
+  </main>
+
+  <!-- Mining Modal -->
+  <div class="modal-overlay" id="miningModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>新建挖掘任务</h3>
+        <button class="modal-close" onclick="closeMiningModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">任务名称 <span class="required">*</span></label>
+          <input type="text" class="form-input" placeholder="输入任务名称">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">行业领域</label>
+            <select class="form-select">
+              <option value="">请选择行业</option>
+              <option value="tech">科技/互联网</option>
+              <option value="ecommerce">电商/零售</option>
+              <option value="finance">金融/保险</option>
+              <option value="education">教育/培训</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">挖掘数量</label>
+            <select class="form-select">
+              <option value="100">100 个</option>
+              <option value="200">200 个</option>
+              <option value="500">500 个</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">种子关键词</label>
+          <textarea class="form-textarea" placeholder="每行输入一个种子关键词"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeMiningModal()">取消</button>
+        <button class="btn btn-primary" onclick="submitMiningTask()">创建任务</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="dashboard.js"></script>
+  <script>
+    let currentPage = 1;
+    const pageSize = 10;
+    const totalKeywords = 2456;
+
+    document.addEventListener('DOMContentLoaded', function() {
+      initPagination();
+      startAutoRefresh();
+    });
+
+    function initPagination() {
+      GEOSystem.Pagination.render(
+        document.getElementById('keywordPagination'),
+        totalKeywords,
+        currentPage,
+        pageSize,
+        (page) => {
+          currentPage = page;
+          loadKeywordPage(page);
+        }
+      );
+    }
+
+    function loadKeywordPage(page) {
+      console.log('Loading page:', page);
+      GEOSystem.Toast.info(`加载第 ${page} 页...`);
+    }
+
+    function startAutoRefresh() {
+      GEOSystem.AutoRefresh.start(
+        'keyword-status',
+        async () => {
+          try {
+            return await GEOSystem.api.get('/keywords/status');
+          } catch (e) {
+            return null;
+          }
+        },
+        120000,
+        (data) => {
+          if (data) updateStatusCards(data);
+        }
+      );
+    }
+
+    function updateStatusCards(data) {
+      console.log('Status updated:', data);
+    }
+
+    function openMiningModal() {
+      document.getElementById('miningModal').classList.add('show');
+    }
+
+    function closeMiningModal() {
+      document.getElementById('miningModal').classList.remove('show');
+    }
+
+    function submitMiningTask() {
+      closeMiningModal();
+      GEOSystem.Toast.success('挖掘任务已创建，正在排队执行...');
+    }
+
+    function startMining() {
+      const industry = document.getElementById('industryInput').value;
+      const productType = document.getElementById('productTypeInput').value;
+
+      if (!industry || !productType) {
+        GEOSystem.Toast.warning('请填写行业领域和产品类型');
+        return;
+      }
+
+      const loadingId = GEOSystem.Modal.loading('正在挖掘关键词，请稍候...');
+
+      setTimeout(() => {
+        GEOSystem.Modal.close(loadingId);
+        GEOSystem.Toast.success('挖掘完成！共发现 100 个关键词');
+      }, 2500);
+    }
+
+    function resetForm() {
+      document.getElementById('industryInput').value = '';
+      document.getElementById('productTypeInput').value = '';
+      document.getElementById('countInput').value = '100';
+      document.getElementById('seedKeywordsInput').value = '';
+      document.getElementById('dataSourceInput').value = 'all';
+      document.getElementById('languageInput').value = 'zh';
+      document.getElementById('difficultyInput').value = 'all';
+      GEOSystem.Toast.info('表单已重置');
+    }
+
+    function saveAsTemplate() {
+      GEOSystem.Toast.success('模板已保存');
+    }
+
+    function expandKeywords() {
+      const seed = document.getElementById('expanderInput').value.trim();
+      if (!seed) {
+        GEOSystem.Toast.warning('请输入种子关键词');
+        return;
+      }
+
+      const mockResults = [
+        seed + '平台', seed + '系统', seed + '工具', seed + '服务',
+        seed + '解决方案', seed + '软件', seed + '应用', seed + '技术',
+        '智能' + seed, '专业' + seed, seed + '开发', seed + '定制',
+        seed + '培训', seed + '咨询', seed + '评测', seed + '对比',
+      ];
+
+      const tagsContainer = document.getElementById('expanderTags');
+      tagsContainer.innerHTML = mockResults.map(kw =>
+        `<span class="tag tag-blue" style="cursor: pointer;" onclick="this.remove()">${kw} ×</span>`
+      ).join('');
+
+      document.getElementById('expanderResults').style.display = 'block';
+      document.getElementById('expanderCount').textContent = `共 ${mockResults.length} 个`;
+    }
+
+    function addAllToLibrary() {
+      GEOSystem.Toast.success('已将所有扩展词加入关键词库');
+    }
+
+    function copyExpanderResults() {
+      const tags = document.querySelectorAll('#expanderTags .tag');
+      const keywords = Array.from(tags).map(tag => tag.textContent.replace(' ×', '')).join('\n');
+
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(keywords).then(() => {
+          GEOSystem.Toast.success('已复制到剪贴板');
+        });
+      } else {
+        GEOSystem.Toast.success('已复制到剪贴板');
+      }
+    }
+
+    function searchKeywords() {
+      const query = document.getElementById('keywordSearch').value.trim();
+      if (query) {
+        GEOSystem.Toast.info(`搜索: ${query}`);
+      }
+    }
+
+    function filterKeywordTable() {
+      const category = document.getElementById('categoryFilter').value;
+      GEOSystem.Toast.info(`已筛选: ${category === 'all' ? '全部' : category}`);
+    }
+
+    function filterCategory(category) {
+      document.getElementById('categoryFilter').value = category;
+      filterKeywordTable();
+    }
+
+    function exportKeywords() {
+      GEOSystem.Toast.success('关键词库已导出为 CSV 文件');
+    }
+  </script>
+</body>
+</html>

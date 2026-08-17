@@ -16,6 +16,7 @@ import os
 import re
 import time
 import socket
+import threading
 import xmlrpc.client
 from typing import Dict, List, Optional
 
@@ -25,6 +26,21 @@ except ImportError:  # account_manager 由并行工程师实现，未就绪时�
     AccountManager = None
 
 TIMEOUT_SECONDS = 30
+
+
+def _submit_indexnow_async(url: str) -> None:
+    """发完博客园文章后，火苗式提交到 IndexNow；失败入队重试。
+
+    用 daemon 线程隔离主流程，绝不抛异常到 publish()。
+    """
+    try:
+        from core.index_submit import submit_url, enqueue_failed_url
+        result = submit_url(url)
+        if not result.get("ok"):
+            err = f"{result.get('status_code')} {result.get('error', '')}".strip()
+            enqueue_failed_url(url, last_error=err)
+    except Exception as e:  # 提交模块/网络异常仅记日志，不影响发布结果
+        print(f'[cnblogs] IndexNow 提交异常（已忽略）: {e}')
 
 
 def _make_server_proxy(blogname: str) -> xmlrpc.client.ServerProxy:
@@ -211,6 +227,17 @@ class CnblogsPublisher:
             result['status'] = 'published'
             result['url'] = permalink
             result['message'] = f'发布成功{img_note}。'
+            # 立即（异步）提交到 IndexNow：让文章 24h 内进 Bing 索引
+            # daemon 线程隔离，绝不阻塞主流程，绝不抛异常
+            if permalink:
+                try:
+                    threading.Thread(
+                        target=_submit_indexnow_async,
+                        args=(permalink,),
+                        daemon=True,
+                    ).start()
+                except Exception as e:
+                    print(f'[cnblogs] 启动 IndexNow 线程失败（已忽略）: {e}')
         else:
             result['status'] = 'draft'
             result['url'] = permalink

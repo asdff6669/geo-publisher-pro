@@ -22,17 +22,17 @@ import jwt
 from config.settings import (
     BASE_DIR, DEEPSEEK_API_KEY, DEEPSEEK_API_URL,
     DATA_DIR, KNOWLEDGE_DIR, CONTENTS_DIR, RECORDS_DIR,
-    COOKIES_DIR, BACKUP_DIR, TEMPLATES_DIR, REGISTRY_PATH,
-    PLATFORMS, MAX_GENERATION_ATTEMPTS, save_env_key
+    COOKIES_DIR, BACKUP_DIR, REJECTED_DIR, TEMPLATES_DIR, REGISTRY_PATH,
+    PLATFORMS, MAX_GENERATION_ATTEMPTS, MIN_QUALITY_SCORE, save_env_key
 )
-from monitor import MONITOR_PLATFORMS
+from monitor import MONITOR_PLATFORMS, get_monitor_db
 from monitor.scheduler import MonitorTaskScheduler
 from monitor.alerter import Alerter
 UPLOADS_DIR = DATA_DIR / "uploads"
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 from core.knowledge_base import KnowledgeBase
 from core.quality_evaluator import GEOQualityEvaluator
-from core.content_generator import PremiumContentGenerator
+from core.content_generator import PremiumContentGenerator, QualityBelowThreshold
 from core.template_generator import TemplateGenerator
 from core.auth import create_user, verify_user, list_users, delete_user
 
@@ -405,6 +405,7 @@ async def generate_content(req: ContentGenerate):
     api_key = get_api_key()
     if not api_key:
         raise HTTPException(status_code=400, detail="API Key not configured")
+    REJECTED_DIR.mkdir(parents=True, exist_ok=True)
     try:
         generator = PremiumContentGenerator(api_key, req.industry_id)
         loop = asyncio.get_event_loop()
@@ -417,6 +418,45 @@ async def generate_content(req: ContentGenerate):
             with open(cf, "w", encoding="utf-8") as f:
                 json.dump(result, f, ensure_ascii=False, indent=2)
         return result
+    except QualityBelowThreshold as qe:
+        ts_iso = datetime.now().strftime("%Y%m%dT%H%M%S")
+        rejected_record = {
+            "status": "below_quality",
+            "score": qe.score,
+            "min_score": qe.min_score,
+            "attempts": qe.attempts,
+            "reason": qe.reason,
+            "weak_dimensions": qe.weak_dimensions,
+            "industry_id": qe.industry,
+            "keyword": qe.keyword,
+            "platform": qe.platform,
+            "content_type": req.content_type,
+            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": ts_iso,
+            "best_evaluation": qe.best_evaluation,
+        }
+        try:
+            rfp = REJECTED_DIR / f"{ts_iso}.json"
+            with open(rfp, "w", encoding="utf-8") as f:
+                json.dump(rejected_record, f, ensure_ascii=False, indent=2)
+            rejected_record["rejected_path"] = str(rfp)
+        except Exception as write_err:
+            logger.exception("写入 rejected drafts 失败: %s", write_err)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "success": False,
+                "status": "below_quality",
+                "score": qe.score,
+                "min_score": qe.min_score,
+                "attempts": qe.attempts,
+                "reason": qe.reason,
+                "weak_dimensions": qe.weak_dimensions,
+                "industry_id": qe.industry,
+                "keyword": qe.keyword,
+                "platform": qe.platform,
+            }
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"内容生成失败: {str(e)}")
 
@@ -1054,9 +1094,19 @@ async def delete_monitor_task(task_id: str):
 
 
 @app.get("/monitor/dashboard")
-async def get_monitor_dashboard():
+async def get_monitor_dashboard(platform: str = None):
     scheduler = get_scheduler()
     data = scheduler.get_dashboard()
+    # 平台筛选：如果指定了平台，过滤相关数据
+    if platform and platform != "all":
+        if "overall" in data and "platforms" in data["overall"]:
+            data["overall"]["platforms"] = [
+                p for p in data["overall"]["platforms"] if p["name"] == platform
+            ]
+        if "recent_results" in data:
+            data["recent_results"] = [
+                r for r in data["recent_results"] if r.get("platform") == platform
+            ]
     return {"success": True, **data}
 
 
@@ -1070,6 +1120,464 @@ async def get_monitor_alerts(is_read: int = None):
 async def mark_alert_read(alert_id: int):
     ok = _alerter.mark_alert_read(alert_id)
     return {"success": ok}
+
+
+# ==================== 新监测分析页面 ====================
+
+@app.get("/monitor/distillation", response_class=HTMLResponse)
+async def monitor_distillation_page():
+    with open(web_dir / "templates" / "monitor-distillation.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
+
+@app.get("/monitor/exposure", response_class=HTMLResponse)
+async def monitor_exposure_page():
+    with open(web_dir / "templates" / "monitor-exposure.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
+
+@app.get("/monitor/sentiment", response_class=HTMLResponse)
+async def monitor_sentiment_page():
+    with open(web_dir / "templates" / "monitor-sentiment.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
+
+@app.get("/monitor/rankings", response_class=HTMLResponse)
+async def monitor_rankings_page():
+    with open(web_dir / "templates" / "monitor-rankings.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
+
+# ==================== 新监测分析 API ====================
+
+@app.get("/monitor/api/distillation")
+async def monitor_api_distillation(
+    platform: str = None,
+    keyword: str = None,
+    start_date: str = None,
+    end_date: str = None,
+    limit: int = 500,
+):
+    conn = get_monitor_db()
+    try:
+        query = "SELECT * FROM monitor_distillation_words WHERE 1=1"
+        params: list = []
+        if platform:
+            query += " AND platform = ?"
+            params.append(platform)
+        if keyword:
+            query += " AND keyword = ?"
+            params.append(keyword)
+        if start_date:
+            query += " AND first_seen >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND last_seen <= ?"
+            params.append(end_date + "T23:59:59")
+        query += " ORDER BY mention_count DESC LIMIT ?"
+        params.append(limit)
+        rows = conn.execute(query, params).fetchall()
+        items = [dict(r) for r in rows]
+
+        # 汇总统计
+        total_distillations = conn.execute("SELECT COUNT(*) as cnt FROM monitor_distillation_words").fetchone()["cnt"]
+        total_mentions = conn.execute("SELECT COALESCE(SUM(mention_count), 0) as s FROM monitor_distillation_words").fetchone()["s"]
+        unique_keywords = conn.execute("SELECT COUNT(DISTINCT keyword) as cnt FROM monitor_distillation_words").fetchone()["cnt"]
+        active_platforms = conn.execute("SELECT COUNT(DISTINCT platform) as cnt FROM monitor_distillation_words").fetchone()["cnt"]
+
+        # 趋势（近30天）
+        thirty_days_ago = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+        trend_rows = conn.execute(
+            """SELECT date(first_seen) as dt, COUNT(*) as cnt
+               FROM monitor_distillation_words WHERE first_seen >= ?
+               GROUP BY dt ORDER BY dt""",
+            (thirty_days_ago,),
+        ).fetchall()
+        trend = [{"date": r["dt"], "count": r["cnt"]} for r in trend_rows]
+
+        # 关键词列表
+        kw_rows = conn.execute("SELECT DISTINCT keyword FROM monitor_distillation_words ORDER BY keyword").fetchall()
+        keywords = [r["keyword"] for r in kw_rows]
+
+        return {
+            "success": True,
+            "items": items,
+            "total_distillations": total_distillations,
+            "total_mentions": total_mentions,
+            "unique_keywords": unique_keywords,
+            "active_platforms": active_platforms,
+            "trend": trend,
+            "keywords": keywords,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/monitor/api/exposure")
+async def monitor_api_exposure(
+    platform: str = None,
+    brand: str = None,
+    start_date: str = None,
+    end_date: str = None,
+    limit: int = 500,
+):
+    conn = get_monitor_db()
+    try:
+        query = "SELECT * FROM monitor_exposure_stats WHERE 1=1"
+        params: list = []
+        if platform:
+            query += " AND platform = ?"
+            params.append(platform)
+        if brand:
+            query += " AND brand = ?"
+            params.append(brand)
+        if start_date:
+            query += " AND search_time >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND search_time <= ?"
+            params.append(end_date + "T23:59:59")
+        query += " ORDER BY search_time DESC LIMIT ?"
+        params.append(limit)
+        rows = conn.execute(query, params).fetchall()
+        items = [dict(r) for r in rows]
+
+        # 汇总统计
+        total_row = conn.execute(
+            "SELECT COALESCE(SUM(phone_exposure), 0) as phone, COALESCE(SUM(website_exposure), 0) as website FROM monitor_exposure_stats"
+        ).fetchone()
+        total_phone = total_row["phone"]
+        total_website = total_row["website"]
+
+        # 日均曝光
+        days_row = conn.execute(
+            "SELECT COUNT(DISTINCT date(search_time)) as days FROM monitor_exposure_stats"
+        ).fetchone()
+        days = max(days_row["days"], 1)
+        avg_daily = round((total_phone + total_website) / days, 1)
+
+        # 趋势（近30天）
+        thirty_days_ago = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+        trend_rows = conn.execute(
+            """SELECT date(search_time) as dt,
+                 SUM(phone_exposure) as phone, SUM(website_exposure) as website
+               FROM monitor_exposure_stats WHERE search_time >= ?
+               GROUP BY dt ORDER BY dt""",
+            (thirty_days_ago,),
+        ).fetchall()
+        trend = [{"date": r["dt"], "phone": r["phone"], "website": r["website"]} for r in trend_rows]
+
+        # 平台分布
+        platform_rows = conn.execute(
+            """SELECT platform, SUM(phone_exposure) as phone, SUM(website_exposure) as website
+               FROM monitor_exposure_stats GROUP BY platform"""
+        ).fetchall()
+        platform_breakdown = [{"platform": r["platform"], "phone": r["phone"], "website": r["website"]} for r in platform_rows]
+
+        # 品牌列表
+        brand_rows = conn.execute("SELECT DISTINCT brand FROM monitor_exposure_stats ORDER BY brand").fetchall()
+        brands = [r["brand"] for r in brand_rows]
+
+        return {
+            "success": True,
+            "items": items,
+            "total_phone": total_phone,
+            "total_website": total_website,
+            "avg_daily": avg_daily,
+            "trend": trend,
+            "platform_breakdown": platform_breakdown,
+            "brands": brands,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/monitor/api/sentiment")
+async def monitor_api_sentiment(
+    platform: str = None,
+    sentiment: str = None,
+    start_date: str = None,
+    end_date: str = None,
+    limit: int = 500,
+):
+    conn = get_monitor_db()
+    try:
+        query = "SELECT * FROM monitor_sentiment WHERE 1=1"
+        params: list = []
+        if platform:
+            query += " AND platform = ?"
+            params.append(platform)
+        if sentiment:
+            query += " AND sentiment = ?"
+            params.append(sentiment)
+        if start_date:
+            query += " AND search_time >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND search_time <= ?"
+            params.append(end_date + "T23:59:59")
+        query += " ORDER BY search_time DESC LIMIT ?"
+        params.append(limit)
+        rows = conn.execute(query, params).fetchall()
+        items = [dict(r) for r in rows]
+
+        # 情感分布
+        sent_rows = conn.execute(
+            "SELECT sentiment, COUNT(*) as cnt FROM monitor_sentiment GROUP BY sentiment"
+        ).fetchall()
+        sent_dist = {r["sentiment"]: r["cnt"] for r in sent_rows}
+        positive_count = sent_dist.get("positive", 0)
+        neutral_count = sent_dist.get("neutral", 0)
+        negative_count = sent_dist.get("negative", 0)
+        total = max(positive_count + neutral_count + negative_count, 1)
+        positive_ratio = round((positive_count / total) * 100, 1)
+
+        # 情感趋势（近30天）
+        thirty_days_ago = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+        trend_rows = conn.execute(
+            """SELECT date(search_time) as dt,
+                 SUM(CASE WHEN sentiment='positive' THEN 1 ELSE 0 END) as positive,
+                 SUM(CASE WHEN sentiment='neutral' THEN 1 ELSE 0 END) as neutral,
+                 SUM(CASE WHEN sentiment='negative' THEN 1 ELSE 0 END) as negative
+               FROM monitor_sentiment WHERE search_time >= ?
+               GROUP BY dt ORDER BY dt""",
+            (thirty_days_ago,),
+        ).fetchall()
+        trend = [{"date": r["dt"], "positive": r["positive"], "neutral": r["neutral"], "negative": r["negative"]} for r in trend_rows]
+
+        # 平台情感对比
+        platform_rows = conn.execute(
+            """SELECT platform,
+                 SUM(CASE WHEN sentiment='positive' THEN 1 ELSE 0 END) as positive,
+                 SUM(CASE WHEN sentiment='neutral' THEN 1 ELSE 0 END) as neutral,
+                 SUM(CASE WHEN sentiment='negative' THEN 1 ELSE 0 END) as negative
+               FROM monitor_sentiment GROUP BY platform"""
+        ).fetchall()
+        platform_comparison = [
+            {"platform": r["platform"], "positive": r["positive"], "neutral": r["neutral"], "negative": r["negative"]}
+            for r in platform_rows
+        ]
+
+        return {
+            "success": True,
+            "items": items,
+            "positive_count": positive_count,
+            "neutral_count": neutral_count,
+            "negative_count": negative_count,
+            "positive_ratio": positive_ratio,
+            "trend": trend,
+            "platform_comparison": platform_comparison,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/monitor/api/rankings")
+async def monitor_api_rankings(
+    platform: str = None,
+    brand: str = None,
+    start_date: str = None,
+    end_date: str = None,
+    limit: int = 500,
+):
+    conn = get_monitor_db()
+    try:
+        query = "SELECT * FROM monitor_top_rankings WHERE 1=1"
+        params: list = []
+        if platform:
+            query += " AND platform = ?"
+            params.append(platform)
+        if brand:
+            query += " AND brand = ?"
+            params.append(brand)
+        if start_date:
+            query += " AND search_time >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND search_time <= ?"
+            params.append(end_date + "T23:59:59")
+        query += " ORDER BY search_time DESC LIMIT ?"
+        params.append(limit)
+        rows = conn.execute(query, params).fetchall()
+        items = [dict(r) for r in rows]
+
+        # 汇总统计
+        top_row = conn.execute(
+            """SELECT SUM(top1) as top1, SUM(top5) as top5, SUM(top10) as top10, SUM(top20) as top20
+               FROM monitor_top_rankings"""
+        ).fetchone()
+        top1_count = top_row["top1"] or 0
+        top5_count = top_row["top5"] or 0
+        top10_count = top_row["top10"] or 0
+        top20_count = top_row["top20"] or 0
+
+        # 分布
+        dist_row = conn.execute(
+            """SELECT SUM(top1) as top1, SUM(top2) as top2, SUM(top3) as top3,
+                 SUM(top4) as top4, SUM(top5) as top5, SUM(top10) as top10, SUM(top20) as top20
+               FROM monitor_top_rankings"""
+        ).fetchone()
+        distribution = {
+            "top1": dist_row["top1"] or 0, "top2": dist_row["top2"] or 0,
+            "top3": dist_row["top3"] or 0, "top4": dist_row["top4"] or 0,
+            "top5": dist_row["top5"] or 0, "top10": dist_row["top10"] or 0,
+            "top20": dist_row["top20"] or 0,
+        }
+
+        # 趋势（近30天）
+        thirty_days_ago = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+        trend_rows = conn.execute(
+            """SELECT date(search_time) as dt,
+                 SUM(top1) as top1, SUM(top5) as top5, SUM(top10) as top10, SUM(top20) as top20
+               FROM monitor_top_rankings WHERE search_time >= ?
+               GROUP BY dt ORDER BY dt""",
+            (thirty_days_ago,),
+        ).fetchall()
+        trend = [{"date": r["dt"], "top1": r["top1"], "top5": r["top5"], "top10": r["top10"], "top20": r["top20"]} for r in trend_rows]
+
+        # 平台排名对比
+        platform_rows = conn.execute(
+            """SELECT platform, SUM(top1) as top1, SUM(top5) as top5, SUM(top10) as top10
+               FROM monitor_top_rankings GROUP BY platform"""
+        ).fetchall()
+        platform_comparison = [
+            {"platform": r["platform"], "top1": r["top1"], "top5": r["top5"], "top10": r["top10"]}
+            for r in platform_rows
+        ]
+
+        # 品牌列表
+        brand_rows = conn.execute("SELECT DISTINCT brand FROM monitor_top_rankings ORDER BY brand").fetchall()
+        brands = [r["brand"] for r in brand_rows]
+
+        return {
+            "success": True,
+            "items": items,
+            "top1_count": top1_count,
+            "top5_count": top5_count,
+            "top10_count": top10_count,
+            "top20_count": top20_count,
+            "distribution": distribution,
+            "trend": trend,
+            "platform_comparison": platform_comparison,
+            "brands": brands,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/monitor/api/export")
+async def monitor_api_export(
+    format: str = "csv",
+    range: str = "current",
+    platform: str = None,
+    start_date: str = None,
+    end_date: str = None,
+):
+    """导出监测数据为 CSV 或 JSON。"""
+    import csv as csv_mod
+    import io
+
+    conn = get_monitor_db()
+    try:
+        # 构建查询
+        query = "SELECT * FROM monitor_results WHERE 1=1"
+        params: list = []
+        if platform:
+            query += " AND platform = ?"
+            params.append(platform)
+        if start_date:
+            query += " AND search_time >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND search_time <= ?"
+            params.append(end_date + "T23:59:59")
+        query += " ORDER BY search_time DESC"
+        if range == "current":
+            query += " LIMIT 1000"
+        rows = conn.execute(query, params).fetchall()
+        items = [dict(r) for r in rows]
+
+        if format == "json":
+            return JSONResponse(content={"success": True, "data": items})
+
+        # CSV 格式
+        output = io.StringIO()
+        if items:
+            writer = csv_mod.DictWriter(output, fieldnames=items[0].keys())
+            writer.writeheader()
+            writer.writerows(items)
+        else:
+            output.write("暂无数据\n")
+
+        filename = f"monitor_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        return Response(
+            content=output.getvalue().encode("utf-8-sig"),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/monitor/api/share")
+async def monitor_api_share(request: Request):
+    """生成分享链接（含签名）。"""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    platform = body.get("platform", "all")
+
+    conn = get_monitor_db()
+    try:
+        # 查找活跃任务
+        task_row = conn.execute(
+            "SELECT id FROM monitor_tasks WHERE status = 'active' LIMIT 1"
+        ).fetchone()
+        if not task_row:
+            raise HTTPException(status_code=400, detail="暂无活跃监测任务")
+        task_id = task_row["id"]
+
+        # 生成或获取签名
+        existing = conn.execute(
+            "SELECT sign FROM monitor_share_signs WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        if existing:
+            sign = existing["sign"]
+        else:
+            sign = secrets.token_hex(16)
+            conn.execute(
+                "INSERT INTO monitor_share_signs (task_id, sign, created_at) VALUES (?, ?, ?)",
+                (task_id, sign, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+            )
+            conn.commit()
+
+        share_url = f"{request.base_url}monitor/share/{sign}?platform={platform}"
+        return {"success": True, "share_url": share_url, "sign": sign}
+    finally:
+        conn.close()
+
+
+@app.get("/monitor/share/{sign}", response_class=HTMLResponse)
+async def monitor_share_page(sign: str, platform: str = "all"):
+    """通过签名访问分享页面（只读）。"""
+    conn = get_monitor_db()
+    try:
+        row = conn.execute(
+            "SELECT task_id FROM monitor_share_signs WHERE sign = ?", (sign,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="分享链接无效或已过期")
+    finally:
+        conn.close()
+
+    # 返回一个只读的分享页面（复用 monitor 模板，但隐藏操作按钮）
+    with open(web_dir / "templates" / "monitor.html", "r", encoding="utf-8") as f:
+        html = f.read()
+    # 隐藏操作按钮，只读模式
+    html = html.replace("showCreateTaskModal()", "void(0)")
+    html = html.replace("+ 新建监测任务", "只读模式")
+    return HTMLResponse(content=html)
 
 
 if __name__ == "__main__":
